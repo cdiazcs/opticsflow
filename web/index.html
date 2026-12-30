@@ -1,0 +1,97 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FML · Etiquetas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#162f3e;background:#f2f5f6;font:15px/1.5 system-ui}header{background:#102e3e;color:white;padding:18px 5%;display:flex;align-items:center;gap:18px}header strong{font-size:20px}header span{margin-left:auto;color:#a9e4d9}main{margin:auto;width:92%;max-width:1420px}h1{letter-spacing:-1.3px;margin:24px 0 0}h2{font-size:18px;margin:0 0 12px}small,summary{color:#486573}button,select,input{font:inherit;color:inherit;padding:9px 12px;background:white;border:1px solid #cad7db;border-radius:7px;max-width:100%;min-width:0}button,summary,select{cursor:pointer}button:hover,.primary{color:white;background:#00746a;border-color:#00746a}button:disabled{opacity:.45;cursor:default}.line{display:flex;gap:9px;align-items:center;flex-wrap:wrap}section,aside,details{background:white;border:1px solid #dce5e8;border-radius:14px;padding:20px;margin-top:16px;min-width:0}article{display:grid;grid-template-columns:1.65fr 1fr;gap:16px}aside{align-self:start;position:sticky;top:6px}form{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:15px}label{min-width:0;font-size:14px}label input{width:100%;display:block;margin-top:4px}summary{font-weight:650}.scroll{max-height:53vh;overflow:auto;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:10px 7px;border-bottom:1px solid #e0e8eb}th{background:#f3f7f8;position:sticky;top:0}tr:hover,.active{background:#e7f7f3}input[type=checkbox]{accent-color:#00746a;width:17px;height:17px}#preview{background:#e4edef;border-radius:9px;padding:28px 12px;margin:18px 0;text-align:center}svg{display:block;width:100%;border-radius:5% / 20%;background:white}#msg{position:sticky;top:0;background:#d5f0e8;z-index:2;padding:10px 16px;border-radius:8px;display:none}#msg.error{background:#ffeadc;color:#923713}#stage input:not([type=checkbox]){width:132px}#stage td{padding:4px}#stage .bad{background:#fff0d6}#reset{margin-left:auto}code{font-size:14px}footer{padding:22px 0;color:#496471} @media(max-width:950px){article{display:block}form{grid-template-columns:1fr 1fr}header{font-size:12px}}
+</style>
+<header><strong>Optics Labels</strong> /　 Tienda demo <span>●　Edición local　0.2.1</span></header>
+<main><h1>Etiquetas de monturas</h1><div class=line><small>Original v1　·　SEWOO LK-B24　·　63,4 × 15,5 mm</small></div>
+<p id=msg role=status></p>
+<details id=manual open><summary>＋ Registrar una montura</summary><form id=entry></form><p class=line><button class=primary form=entry>Guardar en catálogo</button><button id=example>Probar ejemplo sin guardar</button></p><small>Utiliza el código asignado en ventas. Las copias solo indican cuántas etiquetas imprimir.</small></details>
+<details><summary>↑ Importar Excel y revisar filas</summary><p>Selecciona un .xls o .xlsx. Puedes completar los campos en la tabla antes de guardar. Para RlProductos se sugiere la categoría cuando la descripción es clara. Revisa también los ceros iniciales y la cantidad de copias.</p>
+<div class=line><input type=file id=file accept=".xls,.xlsx"><select id=sheet aria-label=Hoja></select><button id=read>Leer hoja</button><button id=complete>Marcar completas</button><button id=save disabled>Guardar selección</button></div><p id=progress aria-live=polite></p><div class=scroll><table id=stage></table></div></details>
+<article><section><h2 id=title>Catálogo</h2><div class=line><input id=q placeholder="Buscar marca, modelo o código" type=search><button id=reset>Limpiar lote</button></div>
+<div class=scroll><table><thead><tr><th>Incluir</th><th>Modelo / marca</th><th>Código</th><th>Copias</th></tr></thead><tbody id=rows></tbody></table></div><p id=empty>Registra una montura o importa una hoja de Excel.</p></section>
+<aside><h2>Vista previa</h2><div id=preview>Elige una montura</div><div id=desc></div><p><button id=proof disabled>PDF de prueba · 1 copia</button></p><hr style="border:1px solid #eef2f3"><h2 id=total>0 etiquetas</h2><div class=line><button class=primary id=pdf disabled>Descargar PDF</button><button id=zpl disabled>Exportar ZPL</button></div>
+<p><small>Imprime el PDF al 100 % sin ajustar. Verifica la primera etiqueta con el lector. La exportación ZPL requiere una impresora en modo compatible.</small></p></aside></article>
+<footer>Los registros se guardan en SQLite. Esta herramienta no altera el stock ni realiza ventas.</footer></main>
+<script>
+const $=id=>document.getElementById(id),fields={codigo:'Código',categoria:'Categoría',marca:'Marca',modelo:'Modelo',color:'Color',talla:'Talla',precio:'Venta (S/)',copias:'Copias'}, keys=Object.keys(fields)
+const sample={codigo:'00009001',categoria:'MUJER',marca:'DEMOFRAME',modelo:'DF100/C1',color:'AZUL',talla:'53/22/145',precio:'100.00',copias:'2'}
+let catalog=[],current=null,lot=new Map(),source=null,rev=0
+function notice(s,bad=false){$('msg').textContent=s;$('msg').style.display=s?'block':'none';$('msg').className=bad?'error':''}
+window.onunhandledrejection=e=>notice(e.reason.message,true)
+async function api(path,data={},binary=false){
+ let res=await fetch('/'+path,{method:'POST',headers:{'X-FML':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!res.ok)throw Error(res.status===403?'Recarga la página tras reiniciar el servidor.':await res.json())
+ return binary?res.blob():res.json()
+}
+function input(k,v){let el=document.createElement('input');el.name=k;el.value=v??'';el.setAttribute('aria-label',fields[k]);if(k=='copias'){el.type='number';el.min=1;el.max=500}return el}
+for(let k of keys){let l=document.createElement('label');l.textContent=fields[k];let el=input(k,k=='copias'?1:'');el.required=!['talla','color'].includes(k);l.append(el);$('entry').append(l)}
+async function view(r,demo=false){
+ let id=++rev;current=null;$('proof').disabled=true;$('preview').textContent='Preparando…';$('desc').textContent=''
+ try{let s=await api('vista',r);if(id!=rev)return;$('preview').innerHTML=s;$('desc').textContent=(demo?'Ejemplo sin guardar · ':'')+[r.marca,r.modelo,r.color,r.talla].filter(Boolean).join(' · ');if(!demo){current=r;$('proof').disabled=false}}
+ catch(e){if(id===rev)$('preview').textContent=e.message}
+}
+$('example').onclick=()=>view(sample,true)
+function total(){let n=[...lot.values()].reduce((a,b)=>a+b,0);$('total').textContent=n+' etiquetas · '+lot.size+' variantes';$('pdf').disabled=$('zpl').disabled=!n||n>500}
+function draw(){
+ $('title').textContent='Catálogo · '+catalog.length;$('rows').replaceChildren()
+ for(let r of catalog.filter(r=>Object.values(r).join(' ').toUpperCase().includes($('q').value.toUpperCase()))){
+ let tr=$('rows').insertRow(),c=r.codigo,b=document.createElement('input');b.type='checkbox';b.checked=lot.has(c);tr.insertCell().append(b)
+ let cell=tr.insertCell(),btn=document.createElement('button');btn.textContent=r.modelo;btn.onclick=()=>view(r);cell.append(btn,document.createElement('br'),r.marca)
+ tr.insertCell().textContent=c;let n=input('copias',lot.get(c)??r.copias);n.style.width='80px';tr.insertCell().append(n)
+ b.onchange=n.onchange=()=>{if(!n.value||!n.checkValidity())n.value=1;if(b.checked)lot.set(c,+n.value);else lot.delete(c);total();view(r)}
+ }
+ $('empty').hidden=!!$('rows').children.length;total()
+}
+$('q').oninput=draw;$('reset').onclick=()=>{lot.clear();draw()}
+async function refresh(){catalog=await api('listar');draw()}
+async function save(rows){
+ const n=await api('guardar',rows);notice(n+' variantes nuevas · '+(rows.length-n)+' ya registradas. No se modificó el stock.');$('q').value='';await refresh();let r=catalog.find(x=>x.codigo===rows[0].codigo.trim());if(r)view(r)
+}
+$('entry').onsubmit=async e=>{e.preventDefault();await save([Object.fromEntries(new FormData(e.target))]);e.target.reset();$('manual').open=false}
+function countStage(){
+ const rows=Array.from($('stage').tBodies[0]?.rows||[])
+ const checked=rows.filter(tr=>tr.querySelector('input').checked).length
+ $('progress').textContent=rows.length?rows.length+' leídas · '+checked+' seleccionadas · '+(rows.length-checked)+' sin seleccionar':''
+}
+$('stage').onchange=countStage
+function clearStage(){$('progress').textContent='';$('stage').replaceChildren();$('save').disabled=true}
+$('sheet').onchange=clearStage
+$('file').onchange=async()=>{
+ clearStage();source=null;$('sheet').replaceChildren();let f=$('file').files[0];if(!f)return
+ if(f.size>8500000)throw Error('Máximo 8,5 MB.')
+ let reader=new FileReader();reader.onload=async()=>{source={name:f.name,data:reader.result.split(',')[1]};for(let name of await api('excel',source))$('sheet').add(new Option(name,name))};reader.readAsDataURL(f)
+}
+$('read').onclick=async()=>{
+ clearStage();if(!$('sheet').value)throw Error('Elige el archivo y la hoja.')
+ let arr=await api('excel',{...source,sheet:$('sheet').value}),t=$('stage'),h=t.createTHead().insertRow(),all=document.createElement('input');all.type='checkbox';h.insertCell().append(all)
+ for(let k of keys)h.insertCell().textContent=fields[k]
+ let body=t.createTBody();all.onchange=()=>body.querySelectorAll('[type=checkbox]').forEach(x=>x.checked=all.checked)
+ for(let r of arr){let tr=body.insertRow(),b=document.createElement('input');b.type='checkbox';tr.insertCell().append(b)
+ for(let k of keys){let el=input(k,r[k]);if(!el.value&&!['color','talla'].includes(k))el.className='bad';el.oninput=()=>el.className='';tr.insertCell().append(el)}}
+ countStage();$('save').disabled=false;notice(arr.length+' filas leídas. Marca únicamente las que hayas comprobado.')
+}
+$('complete').onclick=()=>{
+ const body=$('stage').tBodies[0];if(!body)return
+ let seen=new Set(),codes=new Set(),n=0
+ for(const tr of body.rows){let [b,...els]=tr.querySelectorAll('input'),r=Object.fromEntries(els.map(x=>[x.name,x.value.trim()]))
+ let k=[r.marca,r.modelo,r.color,r.talla].join('|').toUpperCase().replaceAll(' ','')
+ b.checked=!!(r.categoria&&r.marca&&r.modelo&&/^[0-9]{8}$/.test(r.codigo)&&+r.precio>0&&+r.copias>0&&!seen.has(k)&&!codes.has(r.codigo))
+ if(b.checked){seen.add(k);codes.add(r.codigo);n++}}
+ countStage();notice(n+' filas marcadas. Los datos incompletos y las repeticiones posteriores quedan fuera. Revisa antes de guardar.')
+}
+$('save').onclick=async()=>{
+ let arr=[];for(let tr of $('stage').tBodies[0].rows){let [b,...els]=tr.querySelectorAll('input');if(b.checked)arr.push(Object.fromEntries(els.map(x=>[x.name,x.value])))}
+ if(!arr.length)throw Error('Marca al menos una fila.')
+ const pending=Array.from($('stage').tBodies[0].rows)
+ await save(arr)
+ for(const tr of pending)if(tr.querySelector('input').checked)tr.remove()
+ if(!$('stage').tBodies[0].rows.length)clearStage()
+ else countStage()
+}
+async function download(type,obj){let url=URL.createObjectURL(await api(type,obj,true)),a=document.createElement('a');a.href=url;a.download='Optics-Demo.'+type;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+$('proof').onclick=()=>download('pdf',{[current.codigo]:1})
+for(let type of ['pdf','zpl'])$(type).onclick=()=>download(type,Object.fromEntries(lot))
+refresh()
+</script></html>

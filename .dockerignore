@@ -1,0 +1,15 @@
+# Only the runtime files copied by Dockerfile
+**
+!app.py
+!catalogo.py
+!etiquetas.py
+!web/
+web/**
+!web/index.html
+!vendor/
+vendor/**
+!vendor/**/*.py
+!vendor/**/LICENSE*
+!vendor/**/LICENCE*
+!vendor/**/AUTHORS.txt
+!vendor/**/*.dist-info/METADATA

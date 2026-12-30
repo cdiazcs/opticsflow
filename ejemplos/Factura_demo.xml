@@ -1,0 +1,7 @@
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">
+<ID>DEMO-01</ID><DocumentCurrencyCode>PEN</DocumentCurrencyCode>
+<InvoiceLine><InvoicedQuantity unitCode="NIU">2</InvoicedQuantity><LineExtensionAmount currencyID="PEN">200</LineExtensionAmount><Item><SellersItemIdentification><ID>A1</ID></SellersItemIdentification></Item></InvoiceLine>
+<InvoiceLine><InvoicedQuantity unitCode="NIU">2</InvoicedQuantity><LineExtensionAmount currencyID="PEN">200</LineExtensionAmount><Item><SellersItemIdentification><ID>B2</ID></SellersItemIdentification></Item></InvoiceLine>
+<InvoiceLine><InvoicedQuantity unitCode="NIU">1</InvoicedQuantity><LineExtensionAmount currencyID="PEN">100</LineExtensionAmount><Item><SellersItemIdentification><ID>C3</ID></SellersItemIdentification></Item></InvoiceLine>
+<InvoiceLine><InvoicedQuantity unitCode="NIU">1</InvoicedQuantity><LineExtensionAmount currencyID="PEN">120</LineExtensionAmount><Item><SellersItemIdentification><ID>D4</ID></SellersItemIdentification></Item></InvoiceLine>
+</Invoice>
