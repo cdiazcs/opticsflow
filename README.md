@@ -19,9 +19,10 @@ A threaded Python HTTP server serves a single HTML/CSS/JavaScript page and a JSO
 
 | Repository path | Role |
 |---|---|
-| `app.py`, `web/index.html` | HTTP API and browser interface |
-| `catalogo.py` | Spreadsheet reading, validation and SQLite transactions |
-| `etiquetas.py` | Shared geometry, barcodes, SVG, PDF and ZPL |
+| `app.py`, `web/index.html` | Web entry point, dependency wiring and browser interface |
+| `src/opticsflow/domain/`, `application/` | Product rules, variant identity, use cases and repository protocol |
+| `src/opticsflow/infrastructure/`, `presentation/` | SQLite, Excel, label generation and HTTP handlers under `src/opticsflow/` |
+| `catalogo.py`, `etiquetas.py` | Compatibility exports for existing Python callers |
 | `main.py`, `src/fml_optics/` | Purchase comparison |
 | `tests/`, `ejemplos/` | unittest suite and demo files |
 | `vendor/`, `wheels/` | Bundled Python libraries and offline purchase packages |

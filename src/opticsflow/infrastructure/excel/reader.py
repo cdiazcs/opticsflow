@@ -1,0 +1,53 @@
+import io
+import zipfile
+from xml.etree.ElementTree import ParseError
+
+from ...domain.products import FIELDS, clean
+
+
+def leer_libro(raw: bytes, name: str, sheet: str | None = None) -> list:
+    from defusedxml.common import DefusedXmlException
+    from xlrd.biffh import XLRDError
+
+    try:
+        return excel(raw, name, sheet)
+    except (zipfile.BadZipFile, KeyError, XLRDError, ParseError, DefusedXmlException) as error:
+        raise ValueError("Revisa el libro y la hoja seleccionada.") from error
+
+
+def excel(raw: bytes, name: str, sheet: str | None = None) -> list:
+    if name.lower().endswith('.xls'):
+        import xlrd
+        wb=xlrd.open_workbook(file_contents=raw,on_demand=True)
+        names=wb.sheet_names()
+        if sheet is None: return names
+        s=wb.sheet_by_name(sheet)
+        source=(s.row_values(i) for i in range(s.nrows))
+    else:
+        from openpyxl import load_workbook
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            if sum(i.file_size for i in z.infolist())>60000000:
+                raise ValueError('Libro demasiado grande.')
+        wb=load_workbook(io.BytesIO(raw),read_only=True,data_only=True)
+        if sheet is None: return wb.sheetnames
+        source=wb[sheet].iter_rows(values_only=True,max_col=60)
+    result=[]
+    h=None
+    for num,line in enumerate(source,1):
+        if num>10000: raise ValueError('Máximo 10000 filas por hoja.')
+        a=list(map(clean,line))
+        if h is None:
+            if 'MARCA' in a and 'MODELO' in a: h=a
+            continue
+        d=dict(zip(h,a))
+        if not (d.get('MARCA') or d.get('MODELO')): continue
+        code=d.get('CODIGO') or d.get('CÓDIGO','')
+        if code.isdigit() and len(code)<8: code=code.zfill(8)
+        categoria=d.get('CATEGORIA') or d.get('CATEGORÍA','')
+        if not categoria and 'PVENTA' in h:
+            tokens=d.get('DESCRIPCION','').split()
+            if len(tokens)>2 and tokens[2] in {'MUJER','HOMBRE','NIÑA','NIÑO','UNISEX'}:
+                categoria=tokens[2]
+        result.append(dict(zip(FIELDS,[code,categoria,d.get('MARCA',''),d.get('MODELO',''),d.get('COLOR') or d.get('CARACTERISTICA',''),d.get('TALLA',''),d.get('VENTA') or d.get('PRECIO') or d.get('PVENTA',''),d.get('CANT.') or d.get('STOCK') or '1'])))
+    if not result: raise ValueError('Elige una hoja con MARCA y MODELO.')
+    return result

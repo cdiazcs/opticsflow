@@ -13,3 +13,8 @@ vendor/**
 !vendor/**/LICENCE*
 !vendor/**/AUTHORS.txt
 !vendor/**/*.dist-info/METADATA
+!src/
+src/**
+!src/opticsflow/
+src/opticsflow/**
+!src/opticsflow/**/*.py
