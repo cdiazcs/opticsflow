@@ -5,27 +5,83 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Run tests with bundled libraries
-        run: python3 -W error::ResourceWarning -m unittest discover -s tests -v
-      - name: Validate Compose and build
+          python-version: ${{ matrix.python }}
+      - name: Check Python syntax
+        run: python3 -BS -m compileall -q app.py catalogo.py etiquetas.py main.py src tests tests_rest tests_persistence tests_postgres alembic
+        env:
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
+      - name: Run the full regression suite with bundled libraries
+        run: python3 -BS -W error::ResourceWarning -m unittest discover -s tests -v
+
+      - name: Install API dependencies in a project environment
         run: |
-          docker compose config --quiet
-          docker compose build etiquetas
-      - name: Check the web interface
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+          .venv/bin/python -m pip check
+      - name: Run mapping and configuration tests without PostgreSQL
+        run: .venv/bin/python -m unittest discover -s tests_persistence -v
+      - name: Run REST integration tests
         run: |
-          docker compose up --no-build -d etiquetas
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 \
-            http://127.0.0.1:8766/ | grep -F 'id=entry'
-      - name: Release runner resources
-        if: always()
-        run: docker compose down
+          .venv/bin/python -m coverage run --source=src/opticsflow -m unittest discover -s tests_rest -v
+          .venv/bin/python -m coverage report
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Compose and smoke test the image in isolation
+        run: bash scripts/check-docker.sh
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container: python:3.12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: opticsflow_test
+          POSTGRES_USER: runner
+          # Solo dentro de la red privada del runner efímero, sin puertos publicados.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U runner -d opticsflow_test"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      OPTICSFLOW_TEST_URL: postgresql+psycopg://runner@postgres/opticsflow_test
+      OPTICSFLOW_DATABASE_URL: postgresql+psycopg://runner@postgres/opticsflow_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Python environment
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+          .venv/bin/python -m pip check
+      - name: Check PostgreSQL migrations on empty service
+        run: |
+          .venv/bin/alembic upgrade head
+          .venv/bin/alembic current
+          .venv/bin/alembic history
+          .venv/bin/alembic check
+          .venv/bin/alembic downgrade base
+          .venv/bin/alembic upgrade head
+      - name: PostgreSQL contracts and independent connections
+        run: .venv/bin/python -W error::ResourceWarning -m unittest discover -s tests_postgres -v

@@ -1,7 +1,11 @@
 [project]
 name = "fml-optics"
-version = "0.2.1"
+version = "0.4.0.dev0"
 requires-python = ">=3.10,<3.15"
 dependencies = ["openpyxl==3.1.5", "et-xmlfile==2.0.0", "defusedxml==0.7.1", "xlrd==2.0.1"]
 [tool.uv]
 package = false
+
+[project.optional-dependencies]
+api = ["fastapi==0.170.7", "pydantic==2.14.4", "uvicorn==0.58.0", "python-multipart==0.0.37", "SQLAlchemy==2.0.59", "psycopg[binary]==3.3.11", "alembic==1.20.1"]
+test = ["httpx==0.28.1", "coverage==7.18.1"]

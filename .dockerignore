@@ -18,3 +18,11 @@ src/**
 !src/opticsflow/
 src/opticsflow/**
 !src/opticsflow/**/*.py
+!requirements.txt
+!requirements-offline.txt
+!requirements-api.txt
+!alembic.ini
+!alembic/
+alembic/**
+!alembic/**/*.py
+!alembic/script.py.mako

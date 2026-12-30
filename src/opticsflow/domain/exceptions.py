@@ -12,3 +12,11 @@ class VariantConflictError(ValueError):
 
 class LabelValidationError(ValueError):
     """La ficha se conserva, pero requiere ajustes para este formato."""
+
+
+class ProductNotFoundError(LookupError):
+    """No existe ese código."""
+
+
+class ProductStateError(ValueError):
+    """La operación no es válida para el estado actual."""

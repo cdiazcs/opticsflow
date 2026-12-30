@@ -5,8 +5,11 @@ Cada entrega debe incluir una prueba repetible, instrucciones y las limitaciones
 | Entrega | Problema | Criterio para cerrar |
 |---|---|---|
 | 0.2.1 | Reproducibilidad | Clonar en una carpeta limpia, ejecutar pruebas y obtener tres páginas con las dos variantes ficticias. Verificar el trabajo de GitHub Actions al subir. |
-| 0.3 | Fidelidad de impresión | Calibrar con etiqueta de referencia. Probar tres variantes, un modelo largo y dos copias iguales. Registrar medida, avance, lectura exacta y coincidencia en caja. No cerrar si hay recortes. |
-| 0.4 | Importación y catálogo | Informar número de fila original, motivo y sugerencia para cada conflicto. Editar precio con historial y repetir el lote sin duplicarlo. Confirmar el sistema responsable de asignar códigos. |
+| 0.2.2 | Arquitectura modular y entrega | Validar la suite en Python 3.12 y 3.14 y comprobar la persistencia en un contenedor aislado. |
+| 0.3.0 | API REST | Validar catálogo, bajas, importación y etiquetas con una base de desarrollo aislada. |
+| 0.3.x | Fidelidad de impresión | Calibrar con etiqueta de referencia. Probar tres variantes, un modelo largo y dos copias iguales. Registrar medida, avance, lectura exacta y coincidencia en caja. No cerrar si hay recortes. |
+| 0.4.0 | PostgreSQL opcional | Validar Compose, Python 3.12 y CI antes de publicar. |
+| 0.4.x | Importación y catálogo | Informar número de fila original, motivo y sugerencia para cada conflicto. Editar precio con historial y repetir el lote sin duplicarlo. Confirmar el sistema responsable de asignar códigos. |
 | 0.5 | Compras | Integrar el comparador XML con confirmación de variantes. No registrar dos veces una misma línea de factura. |
 | 0.6 | Ventas y reposición | Conciliar unidades y ventas netas por fecha, sede y variante, incluyendo devoluciones. Mostrar cobertura de datos y omitir recomendaciones si no alcanza. |
 | 1.0 | Entrega | Restaurar copia en un entorno vacío, publicar demo con datos sintéticos, documentar arquitectura y medir tiempos y errores antes y después. |

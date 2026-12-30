@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: opticsflow
+      POSTGRES_USER: optics_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      OPTICSFLOW_PG_USER: ${OPTICSFLOW_PG_USER:-optics_app}
+      OPTICSFLOW_PG_PASSWORD: ${OPTICSFLOW_PG_PASSWORD:?Set OPTICSFLOW_PG_PASSWORD}
+    volumes:
+      - pg_catalog_data:/var/lib/postgresql/data
+      - ./docker/init-postgres.sh:/docker-entrypoint-initdb.d/01-role.sh:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U optics_admin -d opticsflow"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  api:
+    environment:
+      OPTICSFLOW_DB_BACKEND: postgresql
+      OPTICSFLOW_PG_HOST: postgres
+      OPTICSFLOW_PG_USER: ${OPTICSFLOW_PG_USER:-optics_app}
+      OPTICSFLOW_PG_PASSWORD: ${OPTICSFLOW_PG_PASSWORD:?Set OPTICSFLOW_PG_PASSWORD}
+    networks: [default, database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+networks:
+  database:
+    internal: true
+volumes:
+  pg_catalog_data:

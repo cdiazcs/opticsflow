@@ -6,6 +6,11 @@ from ..domain.products import FIELDS, Product, validar
 from .ports import ProductRepository
 
 
+def misma_ficha(anterior: Product, nueva: Product) -> bool:
+    """Una reimportación puede sugerir otra cantidad de copias."""
+    return all(anterior[k] == nueva[k] for k in FIELDS if k != "copias")
+
+
 def registrar(repo: ProductRepository, rows: object) -> int:
     if not isinstance(rows, (list, tuple)) or not 1 <= len(rows) <= 5000:
         raise InvalidProductError("Selecciona de 1 a 5000 filas.")
@@ -19,7 +24,7 @@ def registrar(repo: ProductRepository, rows: object) -> int:
             key = clave_variante(r)
             old = repo.matches(r["codigo"], key)
             if old:
-                if len(old) == 1 and all(old[0][k] == r[k] for k in FIELDS if k != "copias"):
+                if len(old) == 1 and misma_ficha(old[0], r):
                     continue
                 mismo = next((x for x in old if x["codigo"] == r["codigo"]), None)
                 conflicto = mismo or old[0]

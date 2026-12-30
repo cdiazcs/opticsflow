@@ -1,6 +1,24 @@
 # OpticsFlow
 
+**0.4.0.dev0 · Unreleased** · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+REST defaults to SQLite. For an isolated PostgreSQL 16 deployment, follow the [Compose and Alembic runbook](docs/MIGRATIONS.md). See [schema and measured query plans](docs/DATABASE.md). Select exactly one REST store. Switching configuration never copies records. The legacy UI stays on SQLite.
+
+
 OpticsFlow is a local Python application for preparing optical frame labels. It also includes a separate purchase comparison tool. The interface and operating guides are in Spanish.
+
+## Local REST API
+
+FastAPI runs alongside the original web interface. Its SQLite catalog is for synthetic development data only. Use Python 3.12 or 3.14. From a fresh checkout on Linux, run
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m uvicorn src.opticsflow.presentation.api.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open [Swagger](http://127.0.0.1:8000/docs) or [ReDoc](http://127.0.0.1:8000/redoc). In local demo mode, copy the token from [the local session](http://127.0.0.1:8000/session) into Swagger's Authorize dialog. A configured OPTICSFLOW_TOKEN disables the session endpoint. See [API examples](docs/API.md) and the [transition plan](docs/decisions/003-fastapi-migration.md).
+
+The versioned API supports paginated product search, partial updates, reversible deactivation, spreadsheet review and atomic confirmation. The existing HTML still uses the original server. Keep the development database separate from the business catalog.
 
 ## Business problem and features
 
@@ -24,13 +42,13 @@ A threaded Python HTTP server serves a single HTML/CSS/JavaScript page and a JSO
 | `src/opticsflow/infrastructure/`, `presentation/` | SQLite, Excel, label generation and HTTP handlers under `src/opticsflow/` |
 | `catalogo.py`, `etiquetas.py` | Compatibility exports for existing Python callers |
 | `main.py`, `src/fml_optics/` | Purchase comparison |
-| `tests/`, `ejemplos/` | unittest suite and demo files |
+| `tests/`, `tests_rest/`, `ejemplos/` | unittest suite and demo files |
 | `vendor/`, `wheels/` | Bundled Python libraries and offline purchase packages |
 | `Dockerfile`, `compose.yaml` | Web container and local volume |
 
-## Installation
+## Original web interface
 
-From the repository root, use Python 3.12 with SQLite support. The web application loads bundled libraries directly. For a disposable demo on Linux, run
+From the repository root, use Python 3.12 or 3.14 with SQLite support. The web application loads bundled libraries directly. For a disposable demo on Linux, run
 
 ```bash
 FML_DATA="$(mktemp -d)" python3 app.py
@@ -42,21 +60,28 @@ For a separate virtual environment with installed dependencies, use `python3 -m 
 
 ## Docker setup
 
+To build only the independent API service, leave port 8000 free and run `docker compose -p opticsflow-api-demo --profile api up --build --wait api`. The api_dev volume is separate from the legacy fml volume. Stop that demo with `docker compose -p opticsflow-api-demo --profile api down`.
+
+### Original web container
+
 With Docker Compose and **port 8766 free**, run the following from the repository root. If a service already uses that port, use the Python demo above.
 
 ```bash
-docker compose -p opticsflow-demo up --build -d
+docker compose -p opticsflow-demo up --build --wait
 ```
 
-Open [localhost:8766](http://127.0.0.1:8766/). Stop this demo with `docker compose -p opticsflow-demo down`. The named volume persists across restarts. Use a fresh project name for an empty catalog. The container serves the web application only.
+Open [localhost:8766](http://127.0.0.1:8766/). Stop this demo with `docker compose -p opticsflow-demo down`. The named volume persists across restarts. Use a fresh project name for an empty catalog. The container serves the web application only. It uses Python 3.12, runs as UID/GID 10001 and checks the registration form over HTTP. Back up existing catalogs before upgrading. Opening a legacy database migrates its variant keys automatically. See [ADR 001](docs/decisions/001-variant-identity.md).
+
+For an isolated build, health check and SQLite persistence test, run `bash scripts/check-docker.sh`. It requires Docker Compose v2, Python 3 and curl. The script requests a dynamic loopback port and removes its disposable project and volume on exit.
 
 ## Running tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -BS -W error::ResourceWarning -m unittest discover -s tests -v
+.venv/bin/python -B -W error::ResourceWarning -m unittest discover -s tests_rest -v
 ```
 
-Tests use temporary storage and an ephemeral loopback port. The [CI workflow](.github/workflows/ci.yml) runs tests, checks Compose, builds the web image and requests the home page.
+Tests use temporary storage and an ephemeral loopback port. The [CI workflow](.github/workflows/ci.yml) is configured to check Python syntax and run the full suite on 3.12 and 3.14. A separate job builds the image and verifies HTTP availability and persistence across container recreation.
 
 ## Demo data
 
@@ -74,4 +99,4 @@ Keep real invoices, spreadsheets, backups and label exports outside the reposito
 
 ## Roadmap
 
-Planned work includes label regression tests, clearer module boundaries and paginated catalog searches. See the [architecture notes](docs/ARCHITECTURE.md), [learning log](docs/LEARNING_LOG.md) and [operator guide](docs/USO.md).
+Future work includes physical label calibration and migration of the original browser client. See the [architecture notes](docs/ARCHITECTURE.md), [learning log](docs/LEARNING_LOG.md) and [operator guide](docs/USO.md).

@@ -33,3 +33,24 @@ La suite pasó de 16 a 39 casos. En Python 3.14, `python3 -BS -W error::Resource
 - **Atomicidad.** El caso de uso decide que todas las filas forman una operación. El adaptador abre BEGIN IMMEDIATE y administra la confirmación o reversión. Confirmar cada inserción rompería la garantía.
 - **Regresión.** Las 50 pruebas previas se conservaron. Tres pruebas de dominio y cinco de aplicación se ejecutaron en un proceso que no cargó sqlite3, http.server, openpyxl ni xlrd. El doble en memoria no reproduce bloqueos reales.
 - **Decisión.** La [ADR 002](decisions/002-modular-architecture.md) registra los compromisos de esta separación.
+
+## Fase 1.5 · Preparación de 0.2.2
+
+- **Historial y trabajo local.** Un commit de ventaja sobre origin/main indica una diferencia con la referencia local conocida. Para saber si el remoto avanzó hace falta actualizar esa referencia. Una modificación sin commit tampoco forma parte de la rama publicada.
+- **Salud y persistencia.** GET / permite comprobar el servidor sin abrir la base. Para probar la persistencia se escribe una fila sintética y se vuelve a leer después de recrear el contenedor con el mismo volumen temporal.
+- **Matriz de CI.** La misma suite se configura para 3.12 y 3.14. Una ejecución local con una versión solo demuestra el resultado de ese intérprete. El trabajo Docker se ejecuta una vez por flujo y usa su propio proyecto.
+
+## Día 2 · FastAPI y SQLite v2
+
+- **Contratos.** Pydantic describe los datos intercambiados y rechaza campos ajenos. El dominio vuelve a validar la ficha completa después de un PATCH y usa Decimal.
+- **Dependencias.** FastAPI entrega al controlador un repositorio por petición. HTTPX permite sustituirlo y comprobar el aislamiento usando una segunda base temporal.
+- **Baja lógica.** El indicador active cambia sin borrar la fila. Ambos índices únicos siguen impidiendo reasignar código o variante.
+- **Concurrencia.** La vista previa ofrece una instantánea. La confirmación vuelve a comprobar el lote bajo BEGIN IMMEDIATE, pues otra petición pudo modificarlo. El estado propuesto por el cliente se descarta.
+- **Observabilidad.** El identificador de petición conecta una respuesta con su registro. La ruta parametrizada evita registrar códigos. La disponibilidad del proceso y la del catálogo pueden diferir.
+- **Evidencia.** En Python 3.14 se probaron las dos suites y el reinicio de Uvicorn con datos sintéticos. La resolución de paquetes para 3.12 no sustituye su ejecución. El daemon Docker local no concedió acceso.
+
+## Día 3 · Integridad entre procesos
+
+Partimos de 73 pruebas. Añadimos tres de mapeo y configuración y quince de integración PostgreSQL. Dos sesiones pueden leer una clave libre antes de insertar. La restricción única resuelve la carrera y la transacción revierte el lote perdedor. Un bloqueo de fila resuelve otro problema, conservar los cambios parciales concurrentes.
+
+Ensayamos la revisión 0001 y la transferencia de una fila sintética. La segunda aplicación reconoció la fila existente sin volver a insertarla. En 100 000 filas el código exacto usó índice y el fragmento de modelo recorrió la tabla. [Mediciones](DATABASE.md) y [procedimiento](MIGRATIONS.md). Quedan pendientes la ejecución de Compose, Python 3.12 y el flujo remoto.

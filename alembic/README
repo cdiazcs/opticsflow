@@ -1,0 +1,1 @@
+PostgreSQL only. See docs/MIGRATIONS.md. SQLite uses its existing versioned migrations.

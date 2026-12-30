@@ -1,10 +1,24 @@
 services:
   etiquetas:
-    build: .
+    build:
+      context: .
+      target: legacy
     ports:
-      - "127.0.0.1:8766:8765"
+      - "127.0.0.1:${FML_HOST_PORT:-8766}:8765"
     volumes:
       - fml:/app/datos
     restart: unless-stopped
+  api:
+    profiles: ["api"]
+    build:
+      context: .
+      target: api
+    ports:
+      - "127.0.0.1:${OPTICSFLOW_PORT:-8000}:8000"
+    environment:
+      OPTICSFLOW_TOKEN: "${OPTICSFLOW_TOKEN:-}"
+    volumes:
+      - api_dev:/app/api-data
 volumes:
+  api_dev:
   fml:

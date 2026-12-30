@@ -46,3 +46,67 @@ La vista previa usa /vista. Las descargas /pdf y /zpl consultan los productos gu
 ## Compras
 
 El comparador busca coincidencias exactas de modelo, marca ambigüedades y permite comparar costos netos. Guarda el informe junto al XLSX. No escribe en el catálogo. La simulación de la ventana usa el lote seleccionado, mientras que el demo de terminal usa ambos documentos sintéticos.
+
+## Día 2 · Segundo adaptador HTTP
+
+```mermaid
+sequenceDiagram
+  participant C as Cliente
+  participant F as FastAPI
+  participant A as Aplicación
+  participant D as Dominio
+  participant R as ApiCatalog
+  participant S as SQLite v2
+  C->>F: POST /api/v1/products con X-FML
+  F->>F: Host, tamaño, token y ProductCreate
+  F->>A: guardar_ficha(repo, datos)
+  A->>R: transaction()
+  R->>S: BEGIN IMMEDIATE
+  A->>D: validar e identificar
+  A->>R: matches e insert
+  R->>S: SELECT e INSERT
+  S-->>R: Fila
+  R->>S: COMMIT o ROLLBACK
+  A-->>F: Ficha o excepción
+  F-->>C: ProductResponse 201 o ErrorResponse
+```
+
+La aplicación anterior interpreta JSON en BaseHTTPRequestHandler y responde a las rutas que usa el HTML. FastAPI agrega contratos versionados, OpenAPI y manejadores centrales. En presentation/api, main.py configura el ciclo de vida y las métricas. dependencies.py comprueba X-FML e inyecta el repositorio. Los controladores traducen los esquemas HTTP a datos ordinarios. Los errores se traducen sin exponer mensajes internos del motor de persistencia.
+
+ManagedRepository amplía ProductRepository para el catálogo REST. ApiCatalog implementa búsqueda paginada, actualizaciones, instantáneas de lectura y bajas. Una conexión por petición se cierra al finalizar. El dominio sigue libre de HTTP y SQLite. La comparación de importaciones usa diccionarios por código y variante. Para B filas de tamaño acotado, el coste esperado de comparación en memoria es O(B) y el acceso a índices persistidos cuesta hasta O(B log N). La búsqueda por subcadena puede recorrer N fichas.
+
+Consulta la [ADR 003](decisions/003-fastapi-migration.md) y la [guía REST](API.md).
+
+## Día 3 · Persistencia REST
+
+La fábrica de FastAPI elige una implementación de ManagedRepository al arrancar. El dominio conserva Decimal y desconoce SQLAlchemy. La web histórica sigue usando su propio catálogo SQLite v1. Las pruebas comparten casos REST entre los dos adaptadores de desarrollo.
+
+```mermaid
+flowchart LR
+  API[FastAPI] --> UC[Casos de uso]
+  UC --> D[Dominio]
+  UC --> P[ManagedRepository]
+  S[SQLite v2] -. implementa .-> P
+  R[SQLAlchemy] -. implementa .-> P
+  R --> PG[(PostgreSQL 16)]
+  A[Alembic] --> PG
+```
+
+```mermaid
+sequenceDiagram
+  participant U as Importación
+  participant R as Repositorio
+  participant B as PostgreSQL
+  U->>U: Validar filas y detectar duplicados
+  U->>R: Abrir transacción
+  R->>B: BEGIN y consultar coincidencias por grupos
+  R->>B: Insertar lote validado
+  alt Lote íntegro
+    R->>B: COMMIT
+  else Error o conflicto concurrente
+    R->>B: ROLLBACK
+    R-->>U: Error de dominio o persistencia
+  end
+```
+
+Una sesión por petición permite devolver la conexión al pool al salir del contexto. Cada proceso admite cinco conexiones estables y cinco adicionales. La espera del pool se limita a cinco segundos. El cierre de la aplicación libera el motor. Véase [ADR 004](decisions/004-postgresql-persistence.md).
