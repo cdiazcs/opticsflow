@@ -1,5 +1,6 @@
 """Agregados por fecha de emisión. Importes internos en céntimos."""
 
+from calendar import monthrange
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
@@ -49,23 +50,26 @@ def ratio(n, d):
 
 def totals(rows):
     def add(k):
-        return sum(int(r[k] or 0) for r in rows)
+        return sum(int(r.get(k) or 0) for r in rows)
 
-    n = add("documents")
+    n = len(rows)
+    documents = None if add("unidentified") else add("documents")
     missing = add("aggregated")
     known = n and not missing and not add("missing_cost") and not add("missing_tax")
     margin = add("line_net") - add("costs") if known else None
     paid = n and not add("missing_payment") and rows[0]["paid"] is not None
     return dict(
-        documents=n,
+        documents=documents,
+        covered=add("covered"),
+        unidentified=add("unidentified"),
         net=add("net") if n else None,
         gross=add("gross") if n and not add("missing_tax") else None,
-        discounts=add("discount") if n else None,
+        discounts=add("discount") if n and not missing else None,
         refunds=add("refunds") if n else None,
         units=add("units") if n and not missing else None,
-        known_units=add("units") if n > missing else None,
+        known_units=add("units") if add("covered") or (documents or 0) > missing else None,
         returned=add("returned") if n and not missing else None,
-        ticket=ratio(add("net"), n),
+        ticket=ratio(add("net"), documents),
         paid=add("paid") if paid else None,
         due=add("due") if paid else None,
         aggregated=missing,
@@ -81,9 +85,20 @@ def totals(rows):
 def summary(repo, q, start, end):
     days = (end - start).days + 1
     previous = start - timedelta(days=days)
-    rows = repo.daily(dict(q, since=previous.isoformat(), until=end.isoformat()))
-    prior = totals([r for r in rows if r["issued"] < start.isoformat()])
-    rows = [r for r in rows if r["issued"] >= start.isoformat()]
+    data = repo.daily(dict(q, since=previous.isoformat()[:7], until=end.isoformat()))
+
+    def within(start_day, end_day):
+        selected = []
+        for row in data:
+            monthly = len(row["issued"]) == 7
+            first = date.fromisoformat(row["issued"] + ("-01" if monthly else ""))
+            last = first.replace(day=monthrange(first.year, first.month)[1]) if monthly else first
+            if start_day <= first and last <= end_day:
+                selected.append(dict(row, issued=first.isoformat(), monthly=monthly))
+        return selected
+
+    prior = totals(within(previous, start - timedelta(days=1)))
+    rows = within(start, end)
     result = totals(rows)
     change = (
         ratio((result["net"] - prior["net"]) * 100, prior["net"])
@@ -91,6 +106,10 @@ def summary(repo, q, start, end):
         else None
     )
     warnings = []
+    if any(len(r["issued"]) == 7 for r in data):
+        warnings.append("Los resúmenes solo cuentan en meses completos y no se distribuyen por día o semana.")
+    if result["unidentified"]:
+        warnings.append("Falta identificación documental. Ticket promedio no disponible.")
     if end == today():
         warnings.append("Incluye el día en curso.")
     if len(rows) < days:
@@ -111,12 +130,14 @@ def summary(repo, q, start, end):
         previous_since=previous,
         previous_until=start - timedelta(days=1),
         variation=change,
-        days_with_sales=len(rows),
+        days_with_sales=sum(not r["monthly"] for r in rows),
         warnings=warnings,
     ), rows
 
 
 def trend(rows, grain):
+    if grain in ("day","week"):
+        rows = [r for r in rows if not r.get("monthly")]
     return [
         dict(period=k, **totals(list(g)))
         for k, g in groupby(rows, lambda r: bucket(date.fromisoformat(r["issued"]), grain))

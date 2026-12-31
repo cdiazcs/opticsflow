@@ -6,7 +6,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { ScanBarcode, FileUp, Plus, Trash2 } from "lucide-react";
+import { ScanBarcode, FileUp, Plus, Trash2, Eye, Pencil } from "lucide-react";
 import {
   request,
   useSave,
@@ -61,6 +61,11 @@ type Sale = {
     model: string;
     quantity: number;
     returned: number;
+    price: number;
+    discount: number;
+    cost: number | null;
+    supplier: string;
+    material: string;
     net: number;
     refund: number;
   }[];
@@ -132,7 +137,9 @@ export function Sales() {
           >
             <option value="">Todos los orígenes</option>
             <option value="OPERATIONAL">Operativa</option>
-            <option value="HISTORICAL">Histórica</option>
+            <option value="HISTORICAL">Solo históricas</option>
+            <option value="LINKED">Con producto identificado</option>
+            <option value="UNLINKED">Sin producto identificado</option>
           </select>
           <select
             aria-label="Estado"
@@ -140,6 +147,7 @@ export function Sales() {
             onChange={(e) => change("status", e.target.value)}
           >
             <option value="">Todos los estados</option>
+            <option value="DELETED">Eliminadas</option>
             {Object.entries(states).map(([k, v]) => (
               <option value={k} key={k}>
                 {v}
@@ -183,6 +191,7 @@ export function Sales() {
                     "Total original",
                     "Cobrado",
                     "Saldo original",
+                    "Acciones",
                   ].map((h) => (
                     <th key={h}>{h}</th>
                   ))}
@@ -193,7 +202,10 @@ export function Sales() {
                   <tr key={s.id}>
                     <td>
                       <Link className="textlink" to={"/sales/" + s.id}>
-                        {s.document}
+                        {s.document ||
+                          (s.issued.length === 7
+                            ? "Resumen mensual"
+                            : "Sin número")}
                       </Link>
                     </td>
                     <td>{s.issued}</td>
@@ -211,6 +223,33 @@ export function Sales() {
                     <td>{pen(s.total)}</td>
                     <td>{pen(s.paid)}</td>
                     <td>{pen(s.balance)}</td>
+                    <td>
+                      <Link
+                        title="Ver detalle"
+                        style={{ color: "#2563eb" }}
+                        to={"/sales/" + s.id}
+                      >
+                        <Eye />
+                      </Link>
+                      {
+                        <>
+                          <Link
+                            title="Modificar venta"
+                            style={{ color: "#b45309" }}
+                            to={"/sales/" + s.id + "/edit"}
+                          >
+                            <Pencil />
+                          </Link>
+                          <Link
+                            title="Eliminar venta"
+                            style={{ color: "#dc2626" }}
+                            to={"/sales/" + s.id + "?action=remove"}
+                          >
+                            <Trash2 />
+                          </Link>
+                        </>
+                      }
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -236,11 +275,46 @@ type Entry = {
   supplier: string;
   material: string;
 };
-export function NewSale() {
+type EditData = {
+  stock_impact: number;
+  sale: Sale & Record<string, unknown>;
+  revision: string;
+  history: {
+    id: string;
+    created: string;
+    reason: string;
+    before_data: string;
+    after_data: string;
+    movements: string;
+  }[];
+};
+export function EditSalePage() {
+  const { id } = useParams();
+  const { data, error } = useRead<EditData>("/sales/" + id + "/edit");
+  if (!data) return <Load error={error} />;
+  return <NewSale key={data.revision} initial={data} />;
+}
+export function NewSale({ initial }: { initial?: EditData }) {
   const [q, set] = useState("");
   const [problem, show] = useState("");
-  const [items, update] = useState<Entry[]>([]);
-  const [tax, setTax] = useState("");
+  const [items, update] = useState<Entry[]>(() =>
+    initial
+      ? initial.sale.items.map((i) => ({
+          ...i,
+          name: i.code,
+          price: (i.price / 100).toFixed(2),
+          discount: (i.discount / 100).toFixed(2),
+          cost: i.cost == null ? "" : (i.cost / 100).toFixed(2),
+          supplier: i.supplier || "",
+          material: i.material || "",
+        }))
+      : [],
+  );
+  const [tax, setTax] = useState(
+    initial && initial.sale.tax != null
+      ? String(Number(initial.sale.tax) / 100)
+      : "",
+  );
   const cents = (n: string) =>
     /^\d{1,10}([.,]\d{1,2})?$/.test(n)
       ? Number(
@@ -258,7 +332,12 @@ export function NewSale() {
   );
   const nav = useNavigate();
   const save = useSave(
-    (body: object) => request<Sale>("/sales", body),
+    (body: object) =>
+      request<Sale>(
+        initial ? "/sales/" + initial.sale.id : "/sales",
+        body,
+        initial ? "PUT" : "POST",
+      ),
     (r) => nav("/sales/" + r.id),
   );
   function add(p: Product) {
@@ -298,7 +377,7 @@ export function NewSale() {
   return (
     <>
       <Heading
-        title="Nueva venta"
+        title={initial ? "Modificar venta" : "Nueva venta"}
         sub="Documento interno en soles. La salida se realiza al confirmar."
       >
         <Link className="btn" to="/sales">
@@ -340,7 +419,15 @@ export function NewSale() {
         className="panel"
         onSubmit={(e) => {
           e.preventDefault();
+          if (
+            initial &&
+            !window.confirm(
+              "¿Guardar las modificaciones y ajustar las existencias?",
+            )
+          )
+            return;
           save.mutate({
+            ...(initial ? { revision: initial.revision } : {}),
             ...Object.fromEntries(new FormData(e.currentTarget)),
             items: items.map((i) => ({
               code: i.code,
@@ -354,11 +441,27 @@ export function NewSale() {
           });
         }}
       >
+        {initial && (
+          <label>
+            Motivo de modificación
+            <input name="reason" required maxLength={160} />
+          </label>
+        )}
+        {initial?.sale.source === "HISTORICAL" && !items.length && (
+          <label>
+            Importe final
+            <input
+              name="total"
+              required
+              defaultValue={String(initial.sale.total / 100)}
+            />
+          </label>
+        )}
         <h2>Documento y cobro</h2>
         <div className="invoice-grid">
           <label>
             Método de pago
-            <select name="method">
+            <select name="method" defaultValue={initial?.sale.method || ""}>
               <option value="">Sin informar</option>
               {[
                 "Efectivo",
@@ -374,12 +477,36 @@ export function NewSale() {
           </label>
           <label>
             Cliente opcional · alias
-            <input name="customer" maxLength={160} />
+            <input
+              name="customer"
+              maxLength={160}
+              defaultValue={String(initial?.sale.customer || "")}
+            />
           </label>
         </div>
         <p>
           Subtotal {amount(subtotal)} · Descuento {amount(discounts)} · Total{" "}
           {amount(total)}
+        </p>
+        <p>
+          Utilidad{" "}
+          {items.every((i) => i.cost !== "")
+            ? amount(
+                subtotal -
+                  discounts -
+                  items.reduce((n, i) => n + cents(i.cost) * i.quantity, 0),
+              )
+            : "Sin costos completos"}{" "}
+          · Margen{" "}
+          {items.every((i) => i.cost !== "") && subtotal > discounts
+            ? (
+                ((subtotal -
+                  discounts -
+                  items.reduce((n, i) => n + cents(i.cost) * i.quantity, 0)) *
+                  100) /
+                (subtotal - discounts)
+              ).toFixed(2) + " %"
+            : "Sin datos"}
         </p>
         <p>
           Verifica los precios sin impuestos. Ingresa el impuesto total por
@@ -399,22 +526,38 @@ export function NewSale() {
               {v}
               <input
                 name={k}
+                readOnly={
+                  !!initial &&
+                  ["branch", "document", "doc_type", "external_ref"].includes(k)
+                }
                 onChange={(e) => {
                   if (k === "tax") setTax(e.target.value);
                 }}
                 type={k === "issued" ? "date" : "text"}
                 defaultValue={
-                  k === "branch"
-                    ? brand.branch
-                    : k === "doc_type"
-                      ? "INTERNO"
-                      : k === "issued"
-                        ? new Intl.DateTimeFormat("sv-SE", {
-                            timeZone: "America/Lima",
-                          }).format(new Date())
-                        : ""
+                  initial
+                    ? ["tax", "paid"].includes(k)
+                      ? initial.sale[k] == null
+                        ? ""
+                        : String(Number(initial.sale[k]) / 100)
+                      : String(initial.sale[k] || "")
+                    : k === "branch"
+                      ? brand.branch
+                      : k === "doc_type"
+                        ? "INTERNO"
+                        : k === "issued"
+                          ? new Intl.DateTimeFormat("sv-SE", {
+                              timeZone: "America/Lima",
+                            }).format(new Date())
+                          : ""
                 }
-                required={!["paid", "external_ref"].includes(k)}
+                required={
+                  !["paid", "external_ref"].includes(k) &&
+                  !(
+                    initial?.sale.source === "HISTORICAL" &&
+                    ["tax", "doc_type", "document"].includes(k)
+                  )
+                }
               />
             </label>
           ))}
@@ -470,9 +613,16 @@ export function NewSale() {
             </div>
           </div>
         ))}
+        {initial && <Link to={"/sales/" + initial.sale.id}>Cancelar</Link>}
         <ErrorBox error={save.error} />
-        <button className="primary" disabled={!items.length || save.isPending}>
-          Guardar borrador
+        <button
+          className="primary"
+          disabled={
+            (!items.length && initial?.sale.source !== "HISTORICAL") ||
+            save.isPending
+          }
+        >
+          {initial ? "Guardar cambios" : "Guardar borrador"}
         </button>
       </form>
     </>
@@ -481,13 +631,19 @@ export function NewSale() {
 export function SaleDetail() {
   const { id } = useParams();
   const path = "/sales/" + id;
+  const nav = useNavigate();
+  const audit = useRead<EditData>(path + "/edit");
   const { data: s, error } = useRead<Sale>(path);
-  const [action, set] = useState("");
+  const [params] = useSearchParams();
+  const [action, set] = useState(
+    params.get("action") === "remove" ? "remove" : "",
+  );
   const key = useRef("");
   const save = useSave(
     (body: object) => request(path + "/" + action, body),
     () => {
       set("");
+      if (action === "remove") nav("/sales");
       notify("Operación registrada");
     },
   );
@@ -496,7 +652,10 @@ export function SaleDetail() {
   return (
     <>
       <Heading
-        title={s.doc_type + " · " + s.document}
+        title={
+          [s.doc_type, s.document].filter(Boolean).join(" · ") ||
+          (s.issued.length === 7 ? "Resumen mensual" : "Venta sin número")
+        }
         sub={[s.issued, s.branch, source(s.source), states[s.status]].join(
           " · ",
         )}
@@ -524,6 +683,27 @@ export function SaleDetail() {
           </button>
         )}
       </Heading>
+      <section className="panel">
+        <h2>Historial de modificaciones</h2>
+        {audit.data?.history.map((h) => (
+          <details key={h.id}>
+            <summary>
+              {h.created} · {h.reason}
+            </summary>
+            <pre>
+              {JSON.stringify(
+                {
+                  antes: JSON.parse(h.before_data),
+                  después: JSON.parse(h.after_data),
+                  movimientos: JSON.parse(h.movements),
+                },
+                null,
+                2,
+              )}
+            </pre>
+          </details>
+        ))}
+      </section>
       <section className="panel">
         <h2>
           {s.status === "CANCELLED" ? "Anulada" : pen(s.total - s.refunded)} ·{" "}
@@ -581,9 +761,11 @@ export function SaleDetail() {
           title={
             action === "returns"
               ? "Devolución"
-              : action === "cancel"
-                ? "Anular documento"
-                : "Confirmar salida"
+              : action === "remove"
+                ? "¿Eliminar esta venta?"
+                : ["cancel", "remove"].includes(action)
+                  ? "Anular documento"
+                  : "Confirmar salida"
           }
         >
           <form
@@ -603,7 +785,7 @@ export function SaleDetail() {
                         }))
                         .filter((i) => i.quantity > 0),
                     }
-                  : action === "cancel"
+                  : ["cancel", "remove"].includes(action)
                     ? { reason: fd.get("reason") }
                     : {},
               );
@@ -612,7 +794,11 @@ export function SaleDetail() {
             {action !== "confirm" && (
               <label>
                 Motivo
-                <input required name="reason" maxLength={160} />
+                <input
+                  required={action !== "remove"}
+                  name="reason"
+                  maxLength={160}
+                />
               </label>
             )}
             {action === "returns" ? (
@@ -640,14 +826,27 @@ export function SaleDetail() {
               <p>
                 {action === "confirm"
                   ? "Se descontarán las unidades del inventario."
-                  : s.status === "DRAFT"
-                    ? "Se cerrará este borrador."
-                    : "Se reintegrarán todas las unidades. Para productos dañados usa devolución."}
+                  : action === "remove"
+                    ? "La venta se retirará del historial y los reportes. Solo se compensarán las salidas pendientes."
+                    : s.status === "DRAFT"
+                      ? "Se cerrará este borrador."
+                      : "Se reintegrarán todas las unidades. Para productos dañados usa devolución."}
               </p>
             )}
+            {action === "remove" && (
+              <p>
+                {s.document || "Sin número"} · {s.issued} · {source(s.source)} ·{" "}
+                {pen(s.total)}. Retorno al inventario{" "}
+                {audit.data?.stock_impact ?? "calculando"} unidades.{" "}
+                {s.items.map((i) => i.code + " × " + i.quantity).join(", ")}
+              </p>
+            )}
+            <button type="button" onClick={() => set("")}>
+              Cancelar
+            </button>
             <ErrorBox error={save.error} />
             <button className="primary mt-4" disabled={save.isPending}>
-              Confirmar operación
+              {action === "remove" ? "Eliminar venta" : "Confirmar operación"}
             </button>
           </form>
         </Modal>

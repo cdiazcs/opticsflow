@@ -9,6 +9,9 @@ from .sales import inspect_sale, now, signature
 
 def review(repo, batch, confirm=False):
     mode = batch["mode"]
+    if mode in ("HISTORICAL", "MONTHLY"):
+        from .history import review_history
+        return review_history(repo, batch, confirm)
     operational = mode == "OPERATIONAL"
     if operational and confirm and not batch["authorize_stock"]:
         raise SaleError("Confirma expresamente el descuento de existencias.")
@@ -18,6 +21,8 @@ def review(repo, batch, confirm=False):
     accepted = []
     ids = set()
     for r in batch["rows"]:
+        if operational and r["series"] and r["document"]:
+            r = dict(r, document=r["series"] + "-" + r["document"])
         num = r["row"]
         if num in ids:
             raise SaleError("Números de fila repetidos.")
@@ -74,6 +79,7 @@ def review(repo, batch, confirm=False):
                     data["items"].append(dict(row, quantity=int(row["quantity"])))
             prior, head, items = inspect_sale(repo, data, operational)
             if operational and not prior:
+                repo.check_period(head["branch"], head["issued"][:7], False)
                 for item in items:
                     opening = repo.opening(item["code"])
                     if opening and (

@@ -53,7 +53,7 @@ def transfer(path, engine, apply=False):
         )
         if unknown:
             raise ValueError("Hay tablas sin correspondencia")
-        if dst.scalar(sa.text("SELECT version_num FROM alembic_version")) != "0008":
+        if dst.scalar(sa.text("SELECT version_num FROM alembic_version")) != "0011":
             raise ValueError("Comprueba Alembic")
         dst.execute(sa.text("SET LOCAL lock_timeout='5s'"))
         dst.execute(
@@ -67,6 +67,7 @@ def transfer(path, engine, apply=False):
             if name not in actual:
                 if name in {
                     "stock_lines",
+                    "sale_removals", "sale_edits", "history_entries", "history_products",
                     "stock_batches",
                     "physical_counts",
                     "sale_notes",

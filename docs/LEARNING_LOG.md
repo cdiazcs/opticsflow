@@ -145,3 +145,27 @@ Las tablas de detalle mantienen el código leído y referencian el UUID. Cada sa
 Con datos sintéticos se registró una RAYBAN RB6513 con diez unidades y se vendieron tres. Su Kardex queda en 10, 7 y 0. GUESS GU50316 reutiliza 00001271 con otro UUID y cinco unidades. La devolución antigua mantiene el saldo de GUESS. También se ensayaron migraciones desde 0007, concurrencia, fallos de escritura y recuperación de una copia SQLite. Consulta el [modelo](INVENTORY.md) y el [procedimiento de recuperación](DATABASE.md).
 
 Validación final sobre bases aisladas con 193 pruebas aprobadas (62 base, 53 REST SQLite, 9 de persistencia, 49 PostgreSQL, 10 Vitest y 10 Chromium). También pasaron TypeScript, ESLint, build y git diff --check. Vite avisó del tamaño de algunos paquetes. En un ensayo adicional SQLite conservó 1 000 identidades y 5 000 unidades y rechazó la reasignación directa de un movimiento.
+
+## Fase 6.9 · Ventas históricas flexibles
+
+En Ventas → Importar reporte, selecciona la modalidad antes de cargar el archivo. La sucursal general se aplica si la fila está vacía. El sistema calcula en PEN y rechaza otras monedas. La lectura de clientes requiere marcar la casilla antes de seleccionar la hoja. Evita compartir reportes con datos personales.
+
+Para el formato de enero, elige Ventas históricas, La Molina y la hoja Ventas. Si PRECIO_UNITARIO contiene el importe final, selecciona Importe final de venta. Se toma una vez, sin sumar IGV ni volver a restar descuentos. El precio unitario con impuestos se multiplica por la cantidad y se descuenta la rebaja. El precio sin impuestos requiere el impuesto explícito o un total declarado. Una venta operativa conserva sus requisitos de detalle y autorización de salida.
+
+Los datos incompletos se guardan en history_entries con los campos de origen desconocidos a null. La migración 0009 añade también history_products para asociar líneas parciales a product_id sin inventar unidades. Las líneas completas mantienen sale_items. Un código ambiguo requiere conciliación. Sin número de documento se compara el contenido y su número de aparición en el lote. Si dos ventas de archivos distintos son idénticas, asigna una referencia estable en Campos adicionales para diferenciarlas. Para corregir un lote nuevo, revierte la importación completa, recupera las filas originales, completa y valida de nuevo. La reversión conserva el historial y libera los identificadores comerciales. Los lotes anteriores a 0009 necesitan el archivo fuente para reconstruir las filas.
+
+El resumen mensual conserva AAAA-MM. Solo aporta a rangos que incluyen el mes entero. No se reparte entre días o semanas. La comprobación de sede y periodo se repite dentro de la transacción, con BEGIN IMMEDIATE en SQLite y bloqueo por sede y mes en PostgreSQL. El ticket requiere conteo de documentos. Un método de pago no demuestra un cobro. Cuando faltan costos comparables se omite el margen global.
+
+Validación con datos sintéticos porque el libro original no estaba disponible. Una hoja de 48 notas sin códigos sumó S/ 17 740, con ticket de S/ 369,58, sin cambios de Kardex. Se verificaron la segunda carga, la reversión y el resumen equivalente. Pasaron 11 pruebas de persistencia, 6 de métricas y lectura, 10 de Vitest, TypeScript, ESLint y build. En una ejecución anterior a los últimos ajustes pasaron 56 pruebas REST, 52 PostgreSQL y 11 Chromium. La repetición completa quedó pendiente por restricciones de sockets locales. No aplicar la migración comercial sin verificar el esquema final en una copia aislada.
+
+## Edición de ventas
+
+Se reutilizó el formulario y el servicio de anulación. La edición calcula diferencias dentro de una transacción, preserva los costos históricos y almacena revisiones en sale_edits con migración 0010. Una revisión optimista detecta formularios desactualizados. La prueba directa SQLite pasó para cambios de cantidad y precio, costo histórico y rollback. Consultar SALE_EDITS.md para comandos y comprobaciones pendientes.
+
+## Acciones individuales en ventas históricas
+
+Se incorporaron botones permanentes, eliminación lógica persistente y edición histórica individual. La migración 0011 conserva la auditoría y permite excluir filas eliminadas del listado y las exportaciones. La reversión de lote omite ventas eliminadas. Las pruebas directas SQLite verifican cien registros, edición, eliminación, noventa y nueve restantes, persistencia y compensación parcial idempotente. La validación con Docker, PostgreSQL y navegador queda pendiente.
+
+## Reimportación y evolución mensual
+
+Se corrigió la retención de claves comerciales de ventas eliminadas mediante reemplazos auditados y transaccionales. La vista previa distingue nuevos, idénticos, actualizables y eliminados. El archivo no determina la identidad. El Dashboard reutiliza agregados comerciales para mostrar doce meses, filtros y navegación por periodo. Se verificaron 500 reimportaciones y el escenario anual de 370 ventas sin duplicar ingresos.

@@ -60,6 +60,11 @@ class SaleReturn(Reason):
 
 
 class ImportRow(Input):
+    period: Text = ""
+    documents: Text = ""
+    series: Text = ""
+    customer: Text = ""
+    line: Text = ""
     method: Text = ""
     row: int = Field(ge=1, le=5000)
     branch: Text = ""
@@ -81,7 +86,12 @@ class ImportRow(Input):
 
 
 class SalesImport(Input):
-    mode: Literal["HISTORICAL", "OPERATIONAL", "ROTATION"] = "HISTORICAL"
+    on_conflict: Literal["skip","update","reimport"] = "skip"
+    decisions: dict[str, Literal["skip","update","reimport"]] = Field(default_factory=dict)
+    branch: Text = "La Molina"
+    currency: Text = "PEN"
+    pricing: Literal["FINAL", "INCLUDED", "EXCLUDED"] = "INCLUDED"
+    mode: Literal["HISTORICAL", "OPERATIONAL", "ROTATION", "MONTHLY"] = "HISTORICAL"
     layout: Literal["DETAIL", "DOCUMENT"] = "DETAIL"
     authorize_stock: bool = False
     rows: list[ImportRow] = Field(min_length=1, max_length=5000)
@@ -144,6 +154,7 @@ def read(
     sheet: str = Form(""),
     header: int = Form(0, ge=0, le=5000),
     mapping: str = Form("{}"),
+    customers: bool = Form(False),
 ):
     raw = file.file.read(8500001)
     if len(raw) > 8500000:
@@ -154,7 +165,7 @@ def read(
         raise SaleError("Mapeo inválido.") from exc
     if not isinstance(fields, dict):
         raise SaleError("Mapeo inválido.")
-    return preview(raw, file.filename or "", sheet, header, fields)
+    return preview(raw, file.filename or "", sheet, header, fields, customers=customers)
 
 
 @router.post("/import/validate")
@@ -193,3 +204,57 @@ def returns(uid: str, data: SaleReturn, repo: Repo):
 @router.post("/{uid}/cancel")
 def cancel(uid: str, repo: Repo, data: Reason):
     return sales.reverse(repo, uid, reason=data.reason)
+
+
+@router.post("/import/{uid}/reverse")
+def reverse_import(uid: UUID, repo: Repo):
+    with repo.transaction():
+        return repo.reverse_history(str(uid), sales.now())
+
+
+@router.get("/import/{uid}/rows")
+def original_rows(uid: UUID, repo: Repo):
+    entries = repo.historical_batch(str(uid))
+    if not entries:
+        raise SaleError("No se encontró el lote.")
+    parts = [json.loads(e["payload"] or "{}") for e in entries]
+    return dict(pricing=parts[0].get("pricing"), rows=sorted(
+        [{k:v if v is not None else "" for k,v in row.items()}
+         for part in parts for row in part.get("rows", [])], key=lambda row:row["row"]))
+
+
+@router.get("/import/template/{mode}")
+def template(mode: Literal["HISTORICAL","OPERATIONAL","MONTHLY"]):
+    from fastapi import Response
+    from ....infrastructure.excel.sales_reader import template_bytes
+
+    return Response(template_bytes(mode), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class EditSale(Sale):
+    items: list[SaleItem] = Field(default_factory=list, max_length=300)
+    revision: str = Field(max_length=300000)
+    reason: Text
+
+
+@router.get("/{uid}/edit")
+def edit_data(uid: UUID, repo: Repo):
+    from ....application.sale_edits import revision
+    sale = sales.get(repo, str(uid))
+    return dict(sale=sale, revision=revision(sale), history=repo.edits(str(uid)), stock_impact=sum(repo.sale_stock(str(uid)).values()) if not repo.sale_removed(str(uid)) else 0)
+
+
+@router.put("/{uid}")
+def edit_sale(uid: UUID, data: EditSale, repo: Repo):
+    from ....application.sale_edits import edit
+    return edit(repo, str(uid), data.model_dump())
+
+
+class RemoveSale(Input):
+    reason: Text = ""
+
+
+@router.post("/{uid}/remove")
+def remove_sale(uid: UUID, data: RemoveSale, repo: Repo):
+    from ....application.sale_removals import remove
+    return remove(repo, str(uid), data.reason)

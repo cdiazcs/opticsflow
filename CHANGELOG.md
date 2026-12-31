@@ -47,3 +47,21 @@
 
 - Local SQLite print catalog, spreadsheet import and SVG, PDF and ZPL output.
 - Bundled libraries and synthetic demonstration files.
+
+### Edición de ventas operativas
+
+- Formulario precargado desde el historial, ajustes por diferencia y auditoría de modificaciones.
+- Migración 0010 para sale_edits.
+- Verificación de PostgreSQL, navegador y servidor pendiente en un entorno con sockets habilitados.
+
+### Eliminación individual de ventas
+
+- Acciones visibles para todos los orígenes y filtro Eliminadas.
+- Eliminación lógica individual con migración 0011 y compensación según movimientos pendientes.
+- Edición de documentos históricos individuales sin efectos de inventario.
+
+### Reimportación histórica y ventas mensuales
+
+- Resolución de coincidencias por grupo documental y versiones históricas auditadas.
+- Gráfico anual de doce meses con filtros, indicadores y acceso al historial.
+- Escenarios SQLite de 500 reimportaciones y acumulado anual comprobados.

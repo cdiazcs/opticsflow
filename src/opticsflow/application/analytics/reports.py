@@ -24,6 +24,7 @@ def report(repo, name, q, export=False):
 
                 inventory = facts(repo, q)
                 result["methods"] = repo.payment_mix(q)
+                result["customers"] = repo.customer_mix(q)
                 filtered = any(
                     q.get(k) for k in ("branch", "code", "brand", "category", "model", "source")
                 )

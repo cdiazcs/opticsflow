@@ -77,7 +77,7 @@ class SQLAlchemyProductRepository(Ledger):
 
     def ready(self):
         revision = self.session.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0008":
+        if revision != "0011":
             raise RepositoryError()
         self.session.execute(select(Row).limit(0))
         self.session.execute(text("SELECT balance FROM movimientos LIMIT 0"))

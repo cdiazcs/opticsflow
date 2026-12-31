@@ -1,3 +1,4 @@
+import { MonthlySales } from "./monthly-sales";
 import { DashboardSales } from "./analytics/reports";
 import { PurchaseMetrics } from "./purchases/metrics";
 import { Link } from "react-router-dom";
@@ -198,6 +199,7 @@ export default function Dashboard() {
               </Link>
             ))}
           </div>
+          <MonthlySales />
           <DashboardSales />
           <div className="shortcuts">
             <Link to="/labels">

@@ -20,6 +20,7 @@ export type Query = Record<string, string>;
 type Stats = Record<string, number | null>;
 export type Report<T> = {
   items: T[];
+  customers: { label: string; revenue: number }[];
   methods: { label: string; documents: number }[];
   slow: { label: string; days: number }[];
   summary: Stats;
@@ -172,8 +173,10 @@ export function Filters({
           >
             {options({
               "": "Todos los orígenes",
-              OPERATIONAL: "Operativa",
-              HISTORICAL: "Histórica",
+              OPERATIONAL: "Solo operativas",
+              HISTORICAL: "Solo históricas",
+              LINKED: "Con producto identificado",
+              UNLINKED: "Sin producto identificado",
             })}
           </select>
           {Object.entries({
@@ -209,6 +212,7 @@ export function KPIs({ q, compact = false }: { q: Query; compact?: boolean }) {
     ["Ticket promedio", pen(s.ticket)],
     ["Margen bruto", pen(s.margin)],
     ["Documentos", s.documents],
+    ["Documentos con costo completo", s.covered],
     ["Compras confirmadas PEN", pen(s.purchases)],
     ["Sin movimiento ≥ 90 días", i.idle],
     ["Costo conocido · " + i.cost_coverage + " variantes", pen(i.known_value)],
@@ -266,6 +270,13 @@ export function KPIs({ q, compact = false }: { q: Query; compact?: boolean }) {
             ].map(([name, n]) => ({
               name: String(name),
               value: n == null ? null : Number(n) / 100,
+            }))}
+          />
+          <Breakdown
+            title="Ventas por cliente registrado (S/)"
+            values={(d.customers || []).map((c) => ({
+              name: c.label,
+              value: c.revenue / 100,
             }))}
           />
           <Breakdown

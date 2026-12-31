@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { request, useRead } from "../../api";
+import { money, request, useRead } from "../../api";
 import { Heading, ErrorBox, Pager, Modal } from "../../components/ui";
 const labels: Record<string, string> = {
+  customer: "Cliente",
+  series: "Serie",
+  line: "Línea",
+  period: "Periodo",
+  documents: "Documentos",
   issued: "Fecha",
   method: "Método de pago",
   branch: "Sucursal",
@@ -11,7 +16,7 @@ const labels: Record<string, string> = {
   document: "Documento",
   code: "Código",
   quantity: "Unidades",
-  price: "Precio sin impuesto",
+  price: "Precio unitario",
   discount: "Descuento",
   tax: "Impuesto documento",
   currency: "Moneda",
@@ -31,6 +36,18 @@ type Preview = {
   mapping: Record<string, number>;
 };
 type Result = {
+  resolutions: Record<number, string>;
+  differences: Record<number, unknown>;
+  messages?: Record<number, string>;
+  document_count: number | null;
+  detected: number;
+  partial: number;
+  identified: number;
+  without: number;
+  covered: number;
+  total: number;
+  ticket: number | null;
+  duplicates: number;
   documents: number;
   statuses: Record<number, string>;
   summary: Record<string, number>;
@@ -43,16 +60,26 @@ const names: Record<string, string> = {
   UNDATED: "Sin fecha",
   INCOMPLETE: "Incompleta",
   ROTATION: "Rotación sin fecha",
-  HISTORICAL: "Histórica",
-  OPERATIONAL: "Operativa",
+  HISTORICAL: "Ventas históricas",
+  MONTHLY: "Resumen histórico mensual",
+  OPERATIONAL: "Ventas operativas",
 };
 export function SalesImport() {
+  const [policy, resolve] = useState("skip");
+  const [decisions, decide] = useState<Record<string, string>>({});
   const [file, choose] = useState<File>();
   const [sheets, list] = useState<string[]>([]);
   const [sheet, select] = useState("");
   const [preview, view] = useState<Preview>();
   const [mode, set] = useState("HISTORICAL");
-  const [layout, change] = useState("DETAIL");
+
+  const [pricing, price] = useState("INCLUDED");
+  const [branch, site] = useState("La Molina");
+  const [extra, expand] = useState(false);
+  const [customers, include] = useState(false);
+  const historical = mode === "HISTORICAL";
+  const monthly = mode === "MONTHLY";
+  const [historyPage, turn] = useState(1);
   const [page, paginate] = useState(1);
   const [modal, show] = useState(false);
   const cache = useQueryClient();
@@ -60,18 +87,62 @@ export function SalesImport() {
     {
       id: string;
       mode: string;
+      reversed_at?: string;
       created: string;
       rotation: { code: string; quantity: number }[];
       summary: Record<string, number>;
     }[]
-  >("/sales/import/history");
+  >("/sales/import/history?page=" + historyPage);
+  const download = useMutation({
+    mutationFn: async (m: string) => {
+      const blob = await request<Blob>(
+        "/sales/import/template/" + m,
+        undefined,
+        "GET",
+        undefined,
+        true,
+      );
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "Ventas-" + m + ".xlsx";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+  });
+  const reverse = useMutation({
+    mutationFn: (id: string) => request("/sales/import/" + id + "/reverse", {}),
+    onSuccess: () => {
+      validate.reset();
+      void cache.invalidateQueries();
+    },
+  });
+  const recover = useMutation({
+    mutationFn: ({ id }: { id: string; mode: string }) =>
+      request<{ rows: Row[]; pricing: string }>(
+        "/sales/import/" + id + "/rows",
+      ),
+    onSuccess: (res, h) => {
+      set(h.mode);
+      price(res.pricing || "INCLUDED");
+      choose(undefined);
+      list([]);
+      paginate(1);
+      validate.reset();
+      view({ rows: res.rows, header: 1, columns: [], mapping: {} });
+      window.scrollTo(0, 0);
+    },
+  });
   const validate = useMutation({
     mutationFn: (confirm: boolean) =>
       request<Result>("/sales/import/" + (confirm ? "confirm" : "validate"), {
-        layout,
+        pricing,
+        branch,
+        currency: "PEN",
         mode,
         authorize_stock: confirm && mode === "OPERATIONAL",
         rows: preview?.rows,
+        on_conflict: policy,
+        decisions,
       }),
     onSuccess: (_, confirmed) => {
       show(false);
@@ -93,6 +164,7 @@ export function SalesImport() {
     }) => {
       const form = new FormData();
       form.append("file", f);
+      form.append("customers", String(customers));
       if (s) form.append("sheet", s);
       if (m) form.append("mapping", JSON.stringify(m));
       if (h) form.append("header", String(h));
@@ -114,21 +186,24 @@ export function SalesImport() {
         : ["VALID", "DUPLICATE"].includes(k),
     );
   const done = validate.isSuccess && validate.variables;
-  const fields =
-    mode === "ROTATION"
+  const fields = monthly
+    ? ["period", "total", "documents", "branch"]
+    : mode === "ROTATION"
       ? ["code", "quantity"]
       : Object.keys(labels).filter(
           (k) =>
-            layout !== "DOCUMENT" ||
-            ![
-              "quantity",
-              "price",
-              "code",
-              "cost",
-              "supplier",
-              "material",
-            ].includes(k),
+            !["period", "documents"].includes(k) &&
+            (historical || k !== "customer"),
         );
+  const amount =
+    preview?.rows.some((r) => r.price) && !preview.rows.some((r) => r.total)
+      ? "price"
+      : "total";
+  const visible =
+    historical && !extra
+      ? ["issued", "document", "customer", "code", "quantity", amount, "method"]
+      : fields;
+  const format = (n: number) => money(String(n / 100));
   return (
     <>
       <Heading
@@ -140,12 +215,127 @@ export function SalesImport() {
         </Link>
       </Heading>
       <section className="panel">
+        <label>
+          Decisión general
+          <select
+            value={policy}
+            onChange={(e) => {
+              resolve(e.target.value);
+              decide({});
+              validate.reset();
+            }}
+          >
+            <option value="skip">
+              Importar nuevos y omitir duplicados o conflictos
+            </option>
+            <option value="update">Actualizar existentes</option>
+            <option value="reimport">Reimportar eliminadas o anuladas</option>
+          </select>
+        </label>
+        <fieldset disabled={read.isPending || validate.isPending}>
+          <div className="actions">
+            <label>
+              Modalidad
+              <select
+                value={mode}
+                onChange={(e) => {
+                  set(e.target.value);
+                  validate.reset();
+                  view(undefined);
+                  choose(undefined);
+                  list([]);
+                }}
+              >
+                {["HISTORICAL", "OPERATIONAL", "MONTHLY", "ROTATION"].map(
+                  (k) => (
+                    <option key={k} value={k}>
+                      {names[k]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            {(monthly || historical) && (
+              <>
+                <label>
+                  Sucursal del lote
+                  <input
+                    value={branch}
+                    onChange={(e) => {
+                      site(e.target.value);
+                      validate.reset();
+                    }}
+                  />
+                </label>
+                <label>
+                  Moneda
+                  <select>
+                    <option>PEN</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {historical && (
+              <label>
+                PRECIO_UNITARIO
+                <select
+                  value={pricing}
+                  onChange={(e) => {
+                    price(e.target.value);
+                    validate.reset();
+                  }}
+                >
+                  <option value="FINAL">Importe final de venta</option>
+                  <option value="INCLUDED">
+                    Precio unitario con impuestos incluidos
+                  </option>
+                  <option value="EXCLUDED">
+                    Precio unitario sin impuestos
+                  </option>
+                </select>
+              </label>
+            )}
+          </div>
+          {(monthly || historical) && (
+            <p className="history-notice">
+              Esta importación histórica actualizará los reportes comerciales
+              sin modificar las existencias actuales.
+            </p>
+          )}
+          {historical && (
+            <label>
+              <input
+                type="checkbox"
+                checked={customers}
+                onChange={(e) => {
+                  include(e.target.checked);
+                  view(undefined);
+                  validate.reset();
+                }}
+              />{" "}
+              Leer clientes de la hoja seleccionada
+            </label>
+          )}
+          <div className="actions my-4">
+            {Object.entries({
+              HISTORICAL: "histórica simplificada",
+              OPERATIONAL: "de ventas operativas",
+              MONTHLY: "de resumen mensual",
+            }).map(([k, v]) => (
+              <button key={k} onClick={() => download.mutate(k)}>
+                Descargar plantilla {v}
+              </button>
+            ))}
+          </div>
+          <ErrorBox error={download.error} />
+        </fieldset>
         <div className="actions">
           <input
             type="file"
+            key={mode}
             aria-label="Reporte de ventas"
             accept=".xls,.xlsx,.csv"
-            disabled={read.isPending}
+            disabled={read.isPending || validate.isPending}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) {
@@ -162,7 +352,7 @@ export function SalesImport() {
             sheets.map((s) => (
               <button
                 key={s}
-                disabled={read.isPending}
+                disabled={read.isPending || validate.isPending}
                 onClick={() => {
                   view(undefined);
                   select(s);
@@ -175,36 +365,9 @@ export function SalesImport() {
         </div>
         <ErrorBox error={read.error} />
         {read.isPending && <p>Procesando…</p>}
-        {preview && file && (
+        {preview && (
           <fieldset disabled={validate.isPending || read.isPending}>
             <div className="actions mt-5">
-              <select
-                aria-label="Modalidad"
-                value={mode}
-                onChange={(e) => {
-                  set(e.target.value);
-                  validate.reset();
-                }}
-              >
-                {["HISTORICAL", "OPERATIONAL", "ROTATION"].map((k) => (
-                  <option value={k} key={k}>
-                    {names[k]}
-                  </option>
-                ))}
-              </select>
-              {mode !== "ROTATION" && (
-                <select
-                  aria-label="Detalle"
-                  value={layout}
-                  onChange={(e) => {
-                    change(e.target.value);
-                    validate.reset();
-                  }}
-                >
-                  <option value="DETAIL">Detalle por producto</option>
-                  <option value="DOCUMENT">Solo totales por documento</option>
-                </select>
-              )}
               <span
                 className={"badge " + (mode === "OPERATIONAL" ? "amber" : "")}
               >
@@ -214,80 +377,158 @@ export function SalesImport() {
               </span>
             </div>
             <p>
-              Usa fechas AAAA-MM-DD y moneda PEN. El precio de línea excluye
-              impuestos. Los importes de documento se indican una vez o se
-              repiten idénticos.
+              Fecha AAAA-MM-DD · Periodo AAAA-MM.{" "}
+              {mode === "OPERATIONAL"
+                ? "Precio sin impuestos. Indica el impuesto del documento."
+                : "Deja vacíos los datos desconocidos."}
             </p>
-            <details className="my-4">
-              <summary>Mapear columnas · fila {preview.header}</summary>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
-                  const h = Number(fd.get("header"));
-                  fd.delete("header");
-                  const m = Object.fromEntries(
-                    [...fd.entries()]
-                      .filter(([, v]) => v !== "")
-                      .map(([k, v]) => [k, Number(v)]),
-                  );
-                  view(undefined);
-                  read.mutate({
-                    f: file,
-                    s: sheet,
-                    h,
-                    m: h === preview.header ? m : undefined,
-                  });
-                }}
-              >
-                <label>
-                  Fila de encabezados
-                  <input
-                    type="number"
-                    name="header"
-                    min="1"
-                    defaultValue={preview.header}
-                  />
-                </label>
-                <div className="invoice-grid">
-                  {fields.map((k) => (
-                    <label key={k}>
-                      {labels[k]}
-                      <select name={k} defaultValue={preview.mapping[k] ?? ""}>
-                        <option value="">Omitir</option>
-                        {preview.columns.map((c, i) => (
-                          <option key={i} value={i}>
-                            {i + 1}. {c}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </div>
-                <button>Volver a leer la hoja</button>
-              </form>
-            </details>
+            {historical && (
+              <button aria-expanded={extra} onClick={() => expand(!extra)}>
+                Campos adicionales
+              </button>
+            )}
+            {file && (
+              <details className="my-4">
+                <summary>Mapear columnas · fila {preview.header}</summary>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const fd = new FormData(e.currentTarget);
+                    const h = Number(fd.get("header"));
+                    fd.delete("header");
+                    const m = Object.fromEntries(
+                      [...fd.entries()]
+                        .filter(([, v]) => v !== "")
+                        .map(([k, v]) => [k, Number(v)]),
+                    );
+                    view(undefined);
+                    read.mutate({
+                      f: file,
+                      s: sheet,
+                      h,
+                      m: h === preview.header ? m : undefined,
+                    });
+                  }}
+                >
+                  <label>
+                    Fila de encabezados
+                    <input
+                      type="number"
+                      name="header"
+                      min="1"
+                      defaultValue={preview.header}
+                    />
+                  </label>
+                  <div className="invoice-grid">
+                    {fields.map((k) => (
+                      <label key={k}>
+                        {labels[k]}
+                        <select
+                          name={k}
+                          defaultValue={preview.mapping[k] ?? ""}
+                        >
+                          <option value="">Omitir</option>
+                          {preview.columns.map((c, i) => (
+                            <option key={i} value={i}>
+                              {i + 1}. {c}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <button>Volver a leer la hoja</button>
+                </form>
+              </details>
+            )}
             <div className="scroll">
-              <table>
+              <table className={historical && !extra ? "historic-grid" : ""}>
                 <thead>
                   <tr>
                     <th>Fila</th>
                     <th>Estado</th>
-                    {fields.map((k) => (
-                      <th key={k}>{labels[k]}</th>
+                    {visible.map((k) => (
+                      <th key={k}>
+                        {historical && k === amount
+                          ? k === "price" && pricing !== "FINAL"
+                            ? "Precio unitario"
+                            : "Importe"
+                          : labels[k]}
+                      </th>
                     ))}
-                    <th>Excluir</th>
+                    <th>Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
                   {preview.rows.slice((page - 1) * 20, page * 20).map((r) => (
-                    <tr key={r.row}>
+                    <tr
+                      key={r.row}
+                      data-state={
+                        result?.statuses[r.row] === "VALID" &&
+                        result.messages?.[r.row]
+                          ? "PARTIAL"
+                          : result?.statuses[r.row]
+                      }
+                    >
                       <td>{r.row}</td>
                       <td>
-                        {result ? names[result.statuses[r.row]] : "Por revisar"}
+                        {result?.resolutions?.[r.row] && (
+                          <>
+                            <strong>
+                              {
+                                {
+                                  NEW: "🟢 Nuevo",
+                                  UPDATE: "🔵 Disponible para actualizar",
+                                  DUPLICATE: "🟡 Duplicado idéntico",
+                                  REMOVED: "🟣 Previamente eliminado",
+                                }[result.resolutions[r.row]]
+                              }
+                            </strong>
+                            {["UPDATE", "REMOVED"].includes(
+                              result.resolutions[r.row],
+                            ) && (
+                              <select
+                                aria-label={"Resolver " + r.row}
+                                value={decisions[r.row] || policy}
+                                onChange={(e) => {
+                                  decide({
+                                    ...decisions,
+                                    [r.row]: e.target.value,
+                                  });
+                                  validate.reset();
+                                }}
+                              >
+                                <option value="skip">Omitir</option>
+                                <option
+                                  value={
+                                    result.resolutions[r.row] === "UPDATE"
+                                      ? "update"
+                                      : "reimport"
+                                  }
+                                >
+                                  Aplicar
+                                </option>
+                              </select>
+                            )}
+                            <details>
+                              <summary>Diferencias</summary>
+                              <pre>
+                                {JSON.stringify(
+                                  result.differences?.[r.row] || {},
+                                  null,
+                                  2,
+                                )}
+                              </pre>
+                            </details>
+                          </>
+                        )}
+                        {result
+                          ? result.messages?.[r.row] ||
+                            names[result.statuses[r.row]]
+                          : "Por revisar"}
                       </td>
-                      {fields.map((k) => (
-                        <td key={k}>
+                      {visible.map((k) => (
+                        <td key={k} data-field={labels[k]}>
                           <input
                             className="w-36"
                             aria-label={labels[k] + " " + r.row}
@@ -333,8 +574,39 @@ export function SalesImport() {
                 {Object.entries(result.summary)
                   .map(([k, v]) => names[k] + " " + v)
                   .join(" · ")}{" "}
-                · {result.documents} documentos nuevos
+                · {result.documents}{" "}
+                {monthly ? "resúmenes nuevos" : "ventas nuevas"}
               </p>
+            )}
+            {result && (historical || monthly) && (
+              <div className="history-notice">
+                <strong>
+                  {result.detected} {monthly ? "periodos" : "registros"} ·
+                  Documentos nuevos identificados{" "}
+                  {result.document_count ?? "sin conteo completo"} ·{" "}
+                  {result.documents - result.partial} completos ·{" "}
+                  {result.partial} parciales aceptables · {result.duplicates}{" "}
+                  duplicados
+                </strong>
+                <p>
+                  Importe nuevo {format(result.total)} · Ticket{" "}
+                  {result.ticket == null ? "sin datos" : format(result.ticket)}{" "}
+                  · Existencias sin cambios
+                </p>
+                {!monthly && (
+                  <p>
+                    {result.identified} productos identificados ·{" "}
+                    {result.without} ventas sin producto · Costos comparables en{" "}
+                    {result.covered} de {result.documents}
+                  </p>
+                )}
+                {historical && (
+                  <p>
+                    Para conciliar ventas sin número, revisa las coincidencias y
+                    usa referencias únicas y estables en Campos adicionales.
+                  </p>
+                )}
+              </div>
             )}
             {done ? (
               <strong>Importación procesada</strong>
@@ -384,6 +656,37 @@ export function SalesImport() {
                 .map(([k, v]) => names[k] + " " + v)
                 .join(" · ")}
             </p>
+            {["MONTHLY", "HISTORICAL"].includes(h.mode) &&
+              (h.reversed_at ? (
+                <>
+                  <span>
+                    Revertido ·{" "}
+                    {new Date(h.reversed_at).toLocaleString("es-PE")}
+                  </span>
+                  <button
+                    disabled={
+                      recover.isPending || validate.isPending || read.isPending
+                    }
+                    onClick={() => recover.mutate(h)}
+                  >
+                    Completar datos y volver a validar
+                  </button>
+                </>
+              ) : (
+                <button
+                  disabled={reverse.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "¿Revertir todo el lote? Se retirará de los reportes y podrás completar los datos para volver a importar.",
+                      )
+                    )
+                      reverse.mutate(h.id);
+                  }}
+                >
+                  Revertir lote
+                </button>
+              ))}
             {h.rotation.length > 0 && (
               <>
                 <p>
@@ -399,6 +702,12 @@ export function SalesImport() {
             )}
           </details>
         ))}
+        <ErrorBox error={reverse.error || recover.error} />
+        <Pager
+          page={historyPage}
+          set={turn}
+          next={history.data?.length === 25}
+        />
       </section>
     </>
   );

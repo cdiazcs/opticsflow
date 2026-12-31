@@ -120,3 +120,12 @@ reference_costs = sa.Table(
 
 from .identity_schema import configure
 configure(Base.metadata)
+
+from .history_schema import entries
+entries(Base.metadata)
+
+from .sale_audit import table as audit_table
+audit_table(Base.metadata)
+
+from .sale_removals import table as removal_sale_table
+removal_sale_table(Base.metadata)

@@ -107,3 +107,30 @@ test("Venta operativa, devolución, informe histórico y análisis", async ({
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "test-results/day6.png", fullPage: true });
 });
+
+test("histórico parcial, reversión y corrección", async ({ page }) => {
+  await page.goto("/sales/import");
+  await page.getByLabel("PRECIO_UNITARIO").selectOption("FINAL");
+  await page.getByLabel("Reporte de ventas").setInputFiles({
+    name: "ventas.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("FECHA;NUMERO;PRECIO_UNITARIO\n2024-01-03;000001;325"),
+  });
+  await page.getByRole("button", { name: "CSV", exact: true }).click();
+  await page.getByText("Validar reporte").click();
+  await expect(page.getByText("Información parcial")).toBeVisible();
+  await page.getByText("Confirmar importación").click();
+  await page.getByText("Procesar reporte").click();
+  await expect(page.getByText("Importación procesada")).toBeVisible();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Ventas históricas" })
+    .first()
+    .click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Revertir lote").first().click();
+  await page.getByText("Completar datos y volver a validar").first().click();
+  await expect(page.getByLabel("Documento 2", { exact: true })).toHaveValue(
+    "000001",
+  );
+});

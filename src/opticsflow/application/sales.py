@@ -17,20 +17,20 @@ def signature(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def inspect_sale(repo, data, operational):
-    head, items = prepare(data, operational)
+def inspect_sale(repo, data, operational, *, historical_identity=None, lookup=True):
+    head, items = prepare(data, operational, historical_identity=historical_identity)
     # Identidad común a ventas locales e históricas, independiente del orden de líneas.
     fingerprint = signature(
         [{k: v for k, v in head.items() if k not in ("document", "external_ref")}, items]
     )
     method = data.get("method", "").strip().capitalize()
     customer = data.get("customer", "").strip()
-    if method not in ("", "Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Mixto"):
+    if operational and method not in ("", "Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Mixto"):
         raise SaleError("Método de pago inválido")
     head["notes"] = dict(method=method, customer=customer)
     if method or customer:
         fingerprint = signature([fingerprint, head["notes"]])
-    prior = repo.find_sale(head)
+    prior = repo.find_sale(head) if lookup else None
     if prior:
         if prior["fingerprint"] != fingerprint or (
             head["external_ref"]

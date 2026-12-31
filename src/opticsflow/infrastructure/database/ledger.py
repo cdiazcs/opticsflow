@@ -194,6 +194,7 @@ class Ledger(SalesStore):
             UNION ALL SELECT 1 FROM stock_lines WHERE product_id=:pid AND batch<>:skip_batch
             UNION ALL SELECT 1 FROM physical_counts WHERE product_id=:pid
             UNION ALL SELECT 1 FROM sale_items WHERE product_id=:pid
+            UNION ALL SELECT 1 FROM history_products WHERE product_id=:pid
             UNION ALL SELECT 1 FROM purchase_allocations WHERE product_id=:pid
             UNION ALL SELECT 1 FROM purchases WHERE document LIKE :pattern
             UNION ALL SELECT 1 FROM invoice_imports WHERE snapshot LIKE :pattern

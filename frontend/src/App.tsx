@@ -3,7 +3,12 @@ import { Opening } from "./features/opening";
 import { brand } from "./brand";
 import { Analytics } from "./features/analytics/reports";
 import { StockReport } from "./features/analytics/stock";
-import { Sales, SaleDetail, NewSale } from "./features/sales/views";
+import {
+  Sales,
+  SaleDetail,
+  NewSale,
+  EditSalePage,
+} from "./features/sales/views";
 import { SalesImport } from "./features/sales/import";
 import { useEffect, useState, lazy, Suspense } from "react";
 import {
@@ -256,6 +261,7 @@ export function App() {
               <Route path="/sales" element={<Sales />} />
               <Route path="/sales/new" element={<NewSale />} />
               <Route path="/sales/import" element={<SalesImport />} />
+              <Route path="/sales/:id/edit" element={<EditSalePage />} />
               <Route path="/sales/:id" element={<SaleDetail />} />
               {["settings"].map((path) => (
                 <Route

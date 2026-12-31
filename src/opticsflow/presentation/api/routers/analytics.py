@@ -31,7 +31,7 @@ class Options(BaseModel):
     ] = "30"
     since: date | None = None
     until: date | None = None
-    source: Literal["", "HISTORICAL", "OPERATIONAL"] = ""
+    source: Literal["", "HISTORICAL", "OPERATIONAL", "LINKED", "UNLINKED"] = ""
     branch: str = ""
     brand: str = ""
     model: str = ""
@@ -142,3 +142,10 @@ def export(data: Export, repo: Repo):
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{data.report}.{data.format}"'},
     )
+
+
+@router.get("/analytics/monthly")
+def monthly(repo: Repo, year: int = Query(ge=1900,le=9999), branch: str = "",
+            source: Literal["","HISTORICAL","OPERATIONAL"] = ""):
+    from ....application.analytics.monthly import annual
+    return annual(repo,year,clean(branch),source)

@@ -49,8 +49,8 @@ def identity(data):
     )
 
 
-def prepare(data, operational):
-    sale = identity(data)
+def prepare(data, operational, *, historical_identity=None):
+    sale = identity(data) if operational or historical_identity is None else historical_identity.copy()
     try:
         day = date.fromisoformat(data["issued"])
     except ValueError as exc:

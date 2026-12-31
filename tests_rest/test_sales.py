@@ -30,6 +30,104 @@ SALE = dict(
 
 
 class SalesCases:
+    async def test_history_association_and_correction(self):
+        await self.seed()
+        root = SALES + "/import/"
+        row = dict(row=1,document="0001",series="V",code=CODE,issued="2025-05-01",total="32")
+        first = (await self.request("POST", root+"confirm", json=dict(rows=[row]))).json()
+        await self.request("POST",root+"confirm",409,json=dict(rows=[dict(row, doc_type="Nota")]))
+        sales = (await self.request("GET",SALES+"?source=LINKED")).json()
+        self.assertEqual(sales[0]["document"],"V-0001")
+        detail = (await self.request("GET",SALES+"/"+sales[0]["id"])).json()
+        self.assertTrue(detail["associations"][0]["product_id"])
+        self.assertIsNone(detail["original"]["rows"][0]["quantity"])
+        path = root + first["batch_id"]
+        await self.request("POST",path+"/reverse")
+        original = (await self.request("GET",path+"/rows")).json()
+        self.assertEqual(original["rows"][0]["document"],"0001")
+        original["rows"][0].update(quantity="2",price="16",tax="0",cost="5")
+        await self.request("POST",root+"confirm",json=original)
+        url = BI+"summary?period=custom&since=2025-05-01&until=2025-05-31&source=LINKED"
+        self.assertEqual((await self.request("GET",url)).json()["summary"]["margin"],2200)
+        self.assertEqual(await self.stock(),10)
+
+    async def test_summary_blocks_operational_only_for_same_branch(self):
+        await self.seed()
+        month = today().isoformat()[:7]
+        row = dict(row=1,period=month,total="300",branch="Centro",documents="3")
+        result = (await self.request("POST",SALES+"/import/confirm",json=dict(mode="MONTHLY",rows=[row]))).json()
+        self.assertEqual(result["ticket"],10000)
+        await self.request("POST",SALES,409,json=SALE)
+        await self.request("POST",SALES,201,json=dict(SALE,branch="Otra"))
+        self.assertEqual(await self.stock(),10)
+
+    async def test_january_history(self):
+        from openpyxl import Workbook
+        await self.seed()
+        ledger = ROOT + "inventory/movements"
+        before = (await self.request("GET", ledger)).json()
+        book = Workbook()
+        book.active.title = "Guía"
+        sheet = book.create_sheet("Ventas")
+        sheet.append("FECHA TIPO_DOCUMENTO CLIENTE NUMERO LINEA CODIGO CANTIDAD PRECIO_UNITARIO DESCUENTO METODO_PAGO SUCURSAL".split())
+        for i in range(1,49):
+            sheet.append(["2026-01-15","Nota","Demo",i,1,None,1,370 if i<48 else 350,0,"Yape","La Molina"])
+            sheet.cell(sheet.max_row,4).number_format = "000000"
+        sheet.append([None]*11)
+        raw = BytesIO()
+        book.save(raw)
+        root = SALES + "/import/"
+        rows = (await self.request("POST", root+"preview", files={"file":("demo.xlsx",raw.getvalue())},
+                                   data={"sheet":"Ventas","customers":"true"})).json()["rows"]
+        self.assertEqual(len(rows),48)
+        self.assertEqual(rows[0]["document"],"000001")
+        batch = dict(rows=rows,pricing="FINAL")
+        result = (await self.request("POST",root+"confirm",json=batch)).json()
+        self.assertEqual((result["partial"],result["total"]),(48,1774000))
+        self.assertEqual((await self.request("POST",root+"confirm",json=batch)).json()["duplicates"],48)
+        url = BI+"summary?period=custom&since=2026-01-01&until=2026-01-31&source=UNLINKED"
+        report = (await self.request("GET",url)).json()
+        self.assertEqual(report["customers"][0]["documents"],48)
+        self.assertEqual(report["methods"][0]["label"],"Yape")
+        self.assertEqual(report["summary"]["net"],1774000)
+        for key in ("margin","paid","costs"):
+            self.assertIsNone(report["summary"][key])
+        self.assertEqual(await self.stock(),10)
+        self.assertEqual((await self.request("GET", ledger)).json(),before)
+        path = root + result["batch_id"]
+        self.assertEqual(len((await self.request("GET",path+"/rows")).json()["rows"]),48)
+        await self.request("POST",path+"/reverse")
+        await self.request("POST",path+"/reverse",409)
+        self.assertIsNone((await self.request("GET",url)).json()["summary"]["net"])
+        self.assertEqual((await self.request("POST",root+"confirm",json=batch)).json()["documents"],48)
+
+    async def test_minimal_and_monthly(self):
+        root = SALES + "/import/"
+        monthly = dict(mode="MONTHLY",rows=[dict(row=1,period="2025-03",total="200")])
+        detail = dict(rows=[dict(row=i,issued="2025-03-05",total="100") for i in (1,2)])
+        result = (await self.request("POST",root+"confirm",json=monthly)).json()
+        url = BI+"sales-trend?period=custom&since=2025-03-01&until=2025-03-31"
+        stats = (await self.request("GET",url)).json()["summary"]
+        self.assertEqual(stats["net"],20000)
+        self.assertIsNone(stats["ticket"])
+        self.assertEqual((await self.request("GET",url+"&grain=day")).json()["items"],[])
+        await self.request("POST",root+"confirm",409,json=detail)
+        await self.request("POST",root+result["batch_id"]+"/reverse")
+        for expected in (2,0):
+            self.assertEqual((await self.request("POST",root+"confirm",json=detail)).json()["documents"],expected)
+        await self.request("POST",root+"confirm",409,json=monthly)
+        self.assertIsNone((await self.request("GET",url)).json()["summary"]["ticket"])
+
+    async def test_price_modes_and_templates(self):
+        root = SALES + "/import/"
+        for mode in ("MONTHLY","OPERATIONAL","HISTORICAL"):
+            blob = (await self.request("GET",root+"template/"+mode)).content
+            self.assertEqual(load_workbook(BytesIO(blob)).sheetnames,["Ventas","Instrucciones"])
+        row = dict(row=1,issued="2025-03-05",quantity="2",price="100",tax="18")
+        for kind,total in (("FINAL",10000),("INCLUDED",20000),("EXCLUDED",21800)):
+            r = await self.request("POST",root+"validate",json=dict(pricing=kind,rows=[row]))
+            self.assertEqual(r.json()["total"],total)
+
     async def seed(self, n=10):
         await self.request("POST", contract.BASE, 201, json=contract.P)
         await self.request(

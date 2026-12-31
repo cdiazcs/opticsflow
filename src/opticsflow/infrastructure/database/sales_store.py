@@ -5,7 +5,8 @@ from .purchase_store import PurchaseStore
 
 
 def filters(q, detail=False):
-    parts = []
+    removed = "EXISTS (SELECT 1 FROM sale_removals r WHERE r.sale_id=s.id)"
+    parts = [removed if q.get("status")=="DELETED" else "NOT "+removed]
     params = {}
     for k, expr in {
         "since": "s.issued>=",
@@ -14,9 +15,14 @@ def filters(q, detail=False):
         "branch": "s.branch=",
         "source": "s.source=",
     }.items():
-        if q.get(k):
+        if q.get(k) and not (k=="status" and q[k]=="DELETED"):
             parts.append(expr + ":" + k)
             params[k] = q[k]
+    if q.get("source") in ("LINKED", "UNLINKED"):
+        parts.remove("s.source=:source")
+        params.pop("source")
+        linked = "(s.detail OR EXISTS (SELECT 1 FROM history_products h WHERE h.sale_id=s.id))"
+        parts.append(("" if q["source"] == "LINKED" else "NOT ") + linked)
     attrs = []
     for k in ("brand", "model", "category", "code"):
         if q.get(k):
@@ -43,6 +49,10 @@ class SalesStore(PurchaseStore):
             raise SaleConflict("Documento o referencia ya registrados. Actualiza la revisión.")
 
     def find_sale(self, sale):
+        if self._one("""SELECT id FROM sales WHERE branch=:branch AND doc_key=:doc_key
+                     AND doc_type<>:doc_type AND (doc_type='' OR :doc_type='') LIMIT 1""",
+                     **{k: sale[k] for k in ("branch", "doc_type", "doc_key")}):
+            raise SaleConflict("Coincidencia con documento sin tipo. Concilia antes de continuar.")
         rows = self._query(
             """SELECT id,fingerprint,external_ref,branch,doc_type,doc_key FROM sales
             WHERE (branch=:branch AND doc_type=:doc_type AND doc_key=:doc_key) OR external_ref=:external_ref""",
@@ -70,6 +80,14 @@ class SalesStore(PurchaseStore):
         if not row:
             return None
         row.pop("fingerprint")
+        if row["source"] == "HISTORICAL":
+            entry = self._one("SELECT * FROM history_entries WHERE sale_id=:uid", uid=uid)
+            if entry:
+                row["original"] = json.loads(entry["payload"])
+                row["documents"] = entry["documents"]
+                row["associations"] = self._query(
+                    "SELECT line_number,product_id FROM history_products WHERE sale_id=:uid", uid=uid
+                )
         row.update(
             self._one(
                 "SELECT method,customer,cancel_reason FROM sale_notes WHERE sale_id=:uid", uid=uid
@@ -90,6 +108,9 @@ class SalesStore(PurchaseStore):
 
     def add_sale(self, head, items):
         head = head.copy()
+        self.check_period(head["branch"], head["issued"][:7], len(head["issued"]) == 7, True)
+        if self.find_sale(head):
+            raise SaleConflict("El documento ya se registró. Actualiza la revisión.")
         notes = head.pop("notes")
         self._add("sales", head)
         self._add("sale_notes", dict(notes, sale_id=head["id"], cancel_reason=""))
@@ -142,7 +163,7 @@ class SalesStore(PurchaseStore):
 
     def import_history(self, page):
         rows = self._query(
-            "SELECT * FROM sales_imports ORDER BY created DESC LIMIT 25 OFFSET :offset",
+            "SELECT *, (SELECT MAX(h.reversed_at) FROM history_entries h JOIN sales s ON s.id=h.sale_id WHERE s.batch_id=sales_imports.id) AS reversed_at FROM sales_imports ORDER BY created DESC LIMIT 25 OFFSET :offset",
             offset=(page - 1) * 25,
         )
         return [
@@ -171,13 +192,15 @@ class SalesStore(PurchaseStore):
         )
         return self._query(
             f"""WITH docs AS (
-            SELECT s.id,s.issued,s.tax,s.total,s.paid,s.discount,s.subtotal,s.refunded,s.detail,{sums}
-            FROM sales s LEFT JOIN sale_items i ON s.id=i.sale_id
+            SELECT s.id,s.issued,s.tax,s.total,s.paid,s.discount,s.subtotal,s.refunded,s.detail,
+            CASE WHEN h.sale_id IS NULL THEN 1 ELSE h.documents END AS identified,{sums}
+            FROM sales s LEFT JOIN history_entries h ON h.sale_id=s.id LEFT JOIN sale_items i ON s.id=i.sale_id
             WHERE s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {where}
-            GROUP BY s.id,s.issued,s.tax,s.total,s.paid,s.discount,s.subtotal,s.refunded,s.detail)
-            SELECT issued,COUNT(*) AS documents,SUM({gross}) AS gross,SUM({discount}) AS discount,
+            GROUP BY s.id,s.issued,s.tax,s.total,s.paid,s.discount,s.subtotal,s.refunded,s.detail,h.sale_id,h.documents)
+            SELECT issued,SUM(identified) AS documents,COUNT(*)-COUNT(identified) AS unidentified,
+            COUNT(CASE WHEN detail AND missing_cost=0 THEN 1 END) AS covered,SUM({gross}) AS gross,SUM({discount}) AS discount,
             SUM({refund}) AS refunds,SUM({net}) AS net,SUM(units) AS units,SUM(returned) AS returned,
-            SUM(line_net) AS line_net,SUM(costs) AS costs,SUM(missing_cost) AS missing_cost,
+            SUM(line_net) AS line_net,SUM(costs) AS costs,SUM(CASE WHEN detail THEN missing_cost ELSE 1 END) AS missing_cost,
             COUNT(CASE WHEN NOT detail THEN 1 END) AS aggregated,COUNT(CASE WHEN tax IS NULL THEN 1 END) AS missing_tax,
             SUM(CASE WHEN paid IS NULL THEN 1 ELSE 0 END) AS missing_payment,
             SUM({paid if not filtered else "CAST(NULL AS BIGINT)"}) AS paid,
@@ -278,7 +301,107 @@ class SalesStore(PurchaseStore):
         return self._query(
             f"""SELECT COALESCE(NULLIF(n.method,''),'Sin informar') AS label,
             COUNT(*) AS documents FROM sales s LEFT JOIN sale_notes n ON n.sale_id=s.id
-            WHERE s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {where}
+            WHERE length(s.issued)=10 AND s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {where}
             GROUP BY n.method ORDER BY documents DESC""",
             **params,
         )
+
+    def check_period(self, branch, period, monthly, lock=False):
+        if lock and self.lock_suffix:
+            self._query("SELECT pg_advisory_xact_lock(hashtext(:key))", key=branch + period)
+        condition = "length(issued)=10" if monthly else "length(issued)=7"
+        if self._one(f"""SELECT id FROM sales WHERE branch=:branch AND substr(issued,1,7)=:period
+                AND status<>'CANCELLED' AND {condition} LIMIT 1""", branch=branch, period=period):
+            raise SaleConflict("Ya hay ventas detalladas o un resumen para esta sede y mes.")
+
+    def add_history(self, entry):
+        values = entry.copy()
+        links = values.pop("links", {})
+        self._add("history_entries", values)
+        for line, pid in links.items():
+            self._add("history_products", dict(sale_id=entry["sale_id"], line_number=line, product_id=pid))
+
+    def historical_batch(self, uid, lock=False):
+        return self._query("""SELECT s.id,s.status,s.doc_key,s.external_ref,h.payload,h.reversed_at
+            FROM sales s LEFT JOIN history_entries h ON s.id=h.sale_id
+            WHERE s.batch_id=:uid AND s.source='HISTORICAL' ORDER BY s.id"""
+            + (" FOR UPDATE OF s" if lock and self.lock_suffix else ""), uid=uid)
+
+    def reverse_history(self, uid, timestamp):
+        rows = [r for r in self.historical_batch(uid, True) if not self.sale_removed(r["id"])]
+        if not rows or any(r["status"] != "CONFIRMED" for r in rows):
+            raise SaleConflict("El lote no es histórico o ya fue revertido.")
+        for r in rows:
+            if not r["payload"]:
+                self.add_history(dict(sale_id=r["id"], payload=json.dumps(r)))
+            self._query("UPDATE history_entries SET reversed_at=:ts WHERE sale_id=:id RETURNING sale_id",
+                        ts=timestamp, id=r["id"])
+            self._query("""UPDATE sales SET status='CANCELLED',doc_key='!'||id,external_ref=NULL
+                        WHERE id=:id RETURNING id""", id=r["id"])
+            self.cancel_note(r["id"], "Reversión de lote " + uid)
+        return dict(reversed=len(rows), reversed_at=timestamp)
+
+    def customer_mix(self, q):
+        where, params = filters(q)
+        return self._query(f"""SELECT n.customer AS label, SUM(s.total-s.refunded) AS revenue,
+            COUNT(*) AS documents FROM sales s JOIN sale_notes n ON n.sale_id=s.id
+            WHERE s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED')
+            AND n.customer<>'' AND {where} GROUP BY n.customer ORDER BY revenue DESC LIMIT 20""", **params)
+
+    def edits(self, uid):
+        return self._query("SELECT * FROM sale_edits WHERE sale_id=:uid ORDER BY created,id", uid=uid)
+
+    def replace_sale(self, uid, head, items, audit):
+        self._add("sale_edits", audit)
+        fields = ("detail", "issued", "subtotal", "discount", "tax", "total", "paid", "payment_status")
+        self._query("UPDATE sales SET " + ",".join(k+"=:"+k for k in fields) +
+                    ",fingerprint=:fingerprint WHERE id=:uid RETURNING id",
+                    uid=uid, fingerprint=audit["id"], **{k:head[k] for k in fields})
+        self._query("UPDATE sale_notes SET customer=:customer,method=:method WHERE sale_id=:uid RETURNING sale_id",
+                    uid=uid, **head["notes"])
+        self._query("DELETE FROM sale_items WHERE sale_id=:uid RETURNING sale_id", uid=uid)
+        for item in items:
+            self._add("sale_items", dict(item, sale_id=uid, returned=0, refund=0))
+
+    def sale_removed(self, uid):
+        return self._one("SELECT * FROM sale_removals WHERE sale_id=:uid", uid=uid)
+
+    def sale_stock(self, uid):
+        events = self._query("""SELECT m.* FROM movimientos m WHERE
+            m.id IN (SELECT movement_id FROM sale_items WHERE sale_id=:uid)
+            OR m.id IN (SELECT i.movement_id FROM sale_return_items i
+                       JOIN sale_returns r ON r.id=i.return_id WHERE r.sale_id=:uid)""", uid=uid)
+        ids = {r["id"] for r in events}
+        for edit in self.edits(uid):
+            for mid in json.loads(edit["movements"]):
+                if mid not in ids:
+                    events.extend(self._query("SELECT * FROM movimientos WHERE id=:mid",mid=mid))
+                    ids.add(mid)
+        balances = {}
+        for event in events:
+            pid = event["product_id"]
+            balances[pid] = balances.get(pid,0) + (event["quantity"] if event["kind"]=="SALE" else -event["quantity"])
+        # Las devoluciones sin reposición ya fueron resueltas físicamente.
+        for part in self._query("""SELECT i.product_id,i.quantity FROM sale_return_items i
+                JOIN sale_returns r ON r.id=i.return_id WHERE r.sale_id=:uid AND NOT i.restock""",uid=uid):
+            balances[part["product_id"]] = balances.get(part["product_id"],0)-part["quantity"]
+        return {pid:qty for pid,qty in balances.items() if qty>0}
+
+    def remove_sale(self, record):
+        self._add("sale_removals", record)
+        self.sale_state(record["sale_id"],"CANCELLED")
+
+    def supersede_history(self, previous, successor):
+        from ...application.sales import now, signature
+        from uuid import uuid4
+        current=self.sale(previous["id"],True)
+        if current!=previous:
+            raise SaleConflict("La venta cambió durante la importación. Revisa otra vez.")
+        self._add("sale_edits",dict(id=str(uuid4()),sale_id=previous["id"],created=now(),
+                  reason="Nueva versión por importación",before_data=signature(previous),
+                  after_data=signature(dict(successor=successor)),movements="[]",actor=None))
+        self._query("""UPDATE sales SET status='CANCELLED',doc_key='!'||id,external_ref=NULL
+                    WHERE id=:uid RETURNING id""",uid=previous["id"])
+        if not self.sale_removed(previous["id"]):
+            self._add("sale_removals",dict(sale_id=previous["id"],created=now(),
+                      reason="Reemplazada por "+successor,snapshot=signature(previous),movements="[]"))

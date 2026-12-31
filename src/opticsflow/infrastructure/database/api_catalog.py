@@ -53,6 +53,12 @@ def initialize(path: Path) -> None:
 
         from .identity_schema import migrate_sqlite
         migrate_sqlite(db)
+        from .history_schema import initialize_history
+        initialize_history(db)
+        from .sale_audit import initialize as initialize_audit
+        initialize_audit(db)
+        from .sale_removals import initialize as initialize_removals_sales
+        initialize_removals_sales(db)
 
 @contextmanager
 def connect(path: Path):
