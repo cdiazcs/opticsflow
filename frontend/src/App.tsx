@@ -1,3 +1,4 @@
+import { brand } from "./brand";
 import { Analytics } from "./features/analytics/reports";
 import { StockReport } from "./features/analytics/stock";
 import { Sales, SaleDetail, NewSale } from "./features/sales/views";
@@ -104,7 +105,7 @@ export function App() {
   useEffect(() => {
     setOpen(false);
     window.scrollTo(0, 0);
-    document.title = title + " · OpticsFlow";
+    document.title = title + " · " + brand.name;
   }, [pathname, title]);
   useEffect(() => {
     let timeout: number;
@@ -134,10 +135,11 @@ export function App() {
         />
       )}
       <aside>
-        <Link className="logo" to="/dashboard" aria-label="OpticsFlow">
-          <Glasses />
+        <Link className="logo" to="/dashboard" aria-label={brand.name}>
+          <img src={brand.logo} alt="" />
           <span>
-            Optics<b>Flow</b>
+            {brand.name}
+            <small>{brand.branch}</small>
           </span>
         </Link>
         <nav>
@@ -161,7 +163,8 @@ export function App() {
         <div className="office">
           <Store />
           <span>
-            Entorno local<small>Desarrollo</small>
+            {brand.branch}
+            <small>Perú · PEN</small>
           </span>
         </div>
       </aside>
@@ -189,7 +192,7 @@ export function App() {
           <ChevronRight />
           <strong>{title}</strong>
           <Link to="/settings" className="profile" title="Configuración local">
-            <span>PE</span> Perú · PEN
+            <img src={brand.logo} alt={brand.name} /> {brand.branch}
           </Link>
         </header>
         <main>

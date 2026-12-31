@@ -91,3 +91,7 @@ exports/
 /frontend/test-results/
 /frontend/playwright-report/
 /private_samples/
+
+# Referencias comerciales originales, solo locales
+/frontend/Logo/
+!/frontend/src/assets/demo.svg

@@ -209,7 +209,10 @@ export function ProductTable({
             </table>
           </div>
           <div className="flex flex-wrap items-baseline justify-between">
-            <p>{data.pagination.total} variantes</p>
+            <p>
+              {data.pagination.total}{" "}
+              {data.pagination.total === 1 ? "variante" : "variantes"}
+            </p>
             <Pager
               page={page}
               set={(p) => change("page", String(p))}

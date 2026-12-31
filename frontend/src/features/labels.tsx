@@ -1,17 +1,32 @@
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
+import { brand } from "../brand";
 import { useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
 import { request, type Copies } from "../api";
 import { Heading, Empty, Load, ErrorBox } from "../components/ui";
 import { ProductTable, toggle } from "./products";
-function Preview({ code }: { code: string }) {
-  const [url, set] = useState("");
+function previewPath(code: string, options: string, face: string) {
+  return (
+    "/labels/preview?" + options + "&" + new URLSearchParams({ code, face })
+  );
+}
+
+function Preview({
+  code,
+  options,
+  face,
+}: {
+  code: string;
+  options: string;
+  face: string;
+}) {
+  const [url, setUrl] = useState("");
   const { data, error } = useQuery({
-    queryKey: ["preview", code],
+    queryKey: ["preview", code, options, face],
     queryFn: ({ signal }) =>
       request<Blob>(
-        "/labels/preview?code=" + encodeURIComponent(code),
+        previewPath(code, options, face),
         undefined,
         "POST",
         signal,
@@ -20,40 +35,64 @@ function Preview({ code }: { code: string }) {
     retry: false,
   });
   useEffect(() => {
-    if (data) {
-      const object = URL.createObjectURL(data);
-      set(object);
-      return () => URL.revokeObjectURL(object);
-    }
+    if (!data) return;
+    const object = URL.createObjectURL(data);
+    setUrl(object);
+    return () => URL.revokeObjectURL(object);
   }, [data]);
   return url ? (
-    <img
-      className="my-5 border border-slate-200 w-full"
-      src={url}
-      alt={"Vista previa " + code}
-    />
+    <img className="label-proof" src={url} alt={"Vista previa " + code} />
   ) : (
     <Load error={error} />
   );
 }
+
+async function printOne(blob: Blob) {
+  const image = new Image();
+  image.className = "print-one";
+  image.src = URL.createObjectURL(blob);
+  document.body.append(image);
+  try {
+    await image.decode();
+    window.print();
+  } finally {
+    image.remove();
+    URL.revokeObjectURL(image.src);
+  }
+}
+
 export function Labels() {
   const location = useLocation();
   const [copies, set] = useState<Copies>(location.state?.copies || {});
   const [selected, choose] = useState("");
+  const [template, setTemplate] = useState(brand.template);
+  const [face, show] = useState("full");
+  const [x, setX] = useState("0");
+  const [y, setY] = useState("0");
+  const options = new URLSearchParams({
+    template,
+    x_mm: x || "0",
+    y_mm: y || "0",
+  }).toString();
   const codes = Object.keys(copies);
   const code = selected in copies ? selected : codes[0];
   const total = Object.values(copies).reduce((a, b) => a + b, 0);
   const download = useMutation({
     mutationFn: async (format: string) => {
+      const print = format === "print";
+      const single = print || format === "svg";
       const test = format === "prueba";
       const ext = test ? "pdf" : format;
       const blob = await request<Blob>(
-        "/labels/" + ext,
-        { copies: test ? { [code]: 1 } : copies },
+        single
+          ? previewPath(code, options, "full")
+          : "/labels/" + ext + "?" + options,
+        single ? undefined : { copies: test ? { [code]: 1 } : copies },
         "POST",
         undefined,
         true,
       );
+      if (print) return printOne(blob);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = (test ? "prueba" : "etiquetas") + "." + ext;
@@ -79,12 +118,88 @@ export function Labels() {
         <section className="panel">
           <h2>Vista previa</h2>
           <p>SEWOO LK-B24 · 63,4 × 15,5 mm</p>
+          <label className="block mt-4">
+            Plantilla
+            <select
+              className="w-full mt-1"
+              value={template}
+              onChange={(e) => setTemplate(e.target.value)}
+            >
+              {!brand.demonstration && (
+                <option value="fml-v2">FML Original Monturas v2</option>
+              )}
+              <option value="v1">Original v1 · respaldo</option>
+            </select>
+          </label>
           {!code ? (
             <Empty>Elige un producto para ver su etiqueta.</Empty>
           ) : (
             <>
-              <Preview key={code} code={code} />
-              <p>Selecciona un código para visualizarlo.</p>
+              <div
+                className="proof-controls"
+                role="group"
+                aria-label="Cara visible"
+              >
+                {Object.entries({
+                  full: "Completa",
+                  product: "Producto",
+                  barcode: "Código",
+                }).map(([key, name]) => (
+                  <button
+                    key={key}
+                    aria-pressed={key === face}
+                    onClick={() => show(key)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div className="proof-stage">
+                <Preview
+                  key={code + options + face}
+                  code={code}
+                  options={options}
+                  face={face}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3 my-3">
+                <label>
+                  Horizontal (mm)
+                  <input
+                    className="w-full mt-1"
+                    type="number"
+                    step="0.125"
+                    value={x}
+                    onChange={(e) => setX(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Vertical (mm)
+                  <input
+                    className="w-full mt-1"
+                    type="number"
+                    step="0.125"
+                    value={y}
+                    onChange={(e) => setY(e.target.value)}
+                  />
+                </label>
+              </div>
+              <button
+                className="textlink"
+                onClick={() => {
+                  setX("0");
+                  setY("0");
+                }}
+              >
+                Restablecer posición
+              </button>
+              <p className="my-3">
+                Se imprime la etiqueta completa. Usa tamaño real al 100 % y sin
+                márgenes.
+              </p>
+              {codes.length > 1 && (
+                <p>Selecciona un código para visualizarlo.</p>
+              )}
               <div className="max-h-72 overflow-auto">
                 {codes.map((k) => (
                   <div className="actions my-3" key={k}>
@@ -117,9 +232,17 @@ export function Labels() {
                   </div>
                 ))}
               </div>
-              <h2 className="my-5">{total} etiquetas</h2>
+              <h2 className="my-5">
+                {total} {total === 1 ? "etiqueta" : "etiquetas"}
+              </h2>
               <ErrorBox error={download.error} />
-              <fieldset disabled={download.isPending} className="grid gap-2">
+              <fieldset
+                disabled={download.isPending}
+                className="proof-downloads grid gap-2"
+              >
+                <button onClick={() => download.mutate("print")}>
+                  Imprimir prueba · 1 copia
+                </button>
                 <button onClick={() => download.mutate("prueba")}>
                   PDF de prueba · 1 copia
                 </button>
@@ -129,6 +252,9 @@ export function Labels() {
                 >
                   <Download />
                   Descargar PDF
+                </button>
+                <button onClick={() => download.mutate("svg")}>
+                  Exportar SVG · 1 etiqueta
                 </button>
                 <button onClick={() => download.mutate("zpl")}>
                   Exportar ZPL

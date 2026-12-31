@@ -80,3 +80,13 @@ Aprendizaje central. Extraer una referencia, decidir la variante y autorizar un 
 La identidad de negocio impide repetir salidas aunque cambie el archivo. Una transacción conserva unidos el documento y el kardex. Agrupar por documento antes de sumar evita duplicar cobros por cada línea. El margen exige costos comparables. Un producto agotado puede conservar demanda invisible.
 
 Se pasó de 126 a 143 pruebas locales con datos sintéticos. Resultado final de 58 clásicas, 33 REST y métricas, 9 de persistencia, 29 sobre PostgreSQL temporal, 9 Vitest y 5 Chromium. En ambos motores el escenario de venta, reintento y devolución dio 10 → 7 → 7 → 8. Tres etiquetas e historial independiente conservaron 8. TypeScript, ESLint, build y configuración Compose validados. Quedan pendientes Docker en ejecución, CI, validación de documentos reales ausentes y análisis del tamaño del paquete web.
+
+## Fase 5.5 · FML Ópticas, La Molina
+
+Se integró la personalización sobre la versión 0.7.0 encontrada en el repositorio. El perfil comercial y el modo demo comparten componentes. La plantilla v2 define la composición y los exportadores traducen la misma geometría a SVG, PDF y ZPL. La API conserva v1 por defecto para que las integraciones existentes no cambien.
+
+La calibración transforma milímetros en puntos de impresora y protege los márgenes del código. Se conserva Code 128 C y el texto de ocho dígitos. La comparación con las dos fotos determina posiciones relativas. La geometría del puente, el plegado, la impresión térmica y la lectura física quedan pendientes según la [guía de validación](FML_LABELS.md).
+
+Validación local con datos sintéticos: 61 pruebas clásicas, 33 REST, 9 de persistencia, 29 en PostgreSQL temporal, 9 Vitest y 6 recorridos Chromium. Total de 147 pruebas satisfactorias. TypeScript, ESLint y compilación de Vite completados. La compilación avisa de un bloque superior a 500 kB.
+
+[Vista de escritorio](screenshots/fml-labels.png) · [Vista móvil](screenshots/fml-mobile.png)

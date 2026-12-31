@@ -4,6 +4,16 @@ import tailwind from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwind()],
   server: {
+    fs: {
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem}",
+        "**/.git/**",
+        "**/Logo/**",
+        "**/private_samples/**",
+      ],
+    },
     port: 5173,
     strictPort: true,
     proxy: {
