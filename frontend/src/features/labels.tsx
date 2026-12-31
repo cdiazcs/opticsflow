@@ -67,8 +67,12 @@ export function Labels() {
   const [selected, choose] = useState("");
   const [template, setTemplate] = useState(brand.template);
   const [face, show] = useState("full");
-  const [x, setX] = useState("0");
-  const [y, setY] = useState("0");
+  const [x, setX] = useState(() => localStorage.getItem("labelXmm") ?? "0");
+  const [y, setY] = useState(() => localStorage.getItem("labelYmm") ?? "0");
+  useEffect(() => {
+    localStorage.setItem("labelXmm", x || "0");
+    localStorage.setItem("labelYmm", y || "0");
+  }, [x, y]);
   const options = new URLSearchParams({
     template,
     x_mm: x || "0",
@@ -126,7 +130,7 @@ export function Labels() {
               onChange={(e) => setTemplate(e.target.value)}
             >
               {!brand.demonstration && (
-                <option value="fml-v2">FML Original Monturas v2</option>
+                <option value="fml-original">FML Original</option>
               )}
               <option value="v1">Original v1 · respaldo</option>
             </select>

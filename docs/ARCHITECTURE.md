@@ -165,3 +165,24 @@ erDiagram
 ```
 
 Los documentos agregados carecen de líneas. Las relaciones con movimientos son opcionales porque el historial no afecta stock y una devolución dañada no reingresa. [ADR 007](decisions/007-sales-analytics.md).
+
+## Operación integrada · revisión 0005
+
+```mermaid
+flowchart TD
+ UI[React y TanStack Query] --> API[FastAPI y Pydantic]
+ API --> App[Casos de uso]
+ App --> Domain[Identidad, dinero y saldos]
+ App --> Port[ManagedRepository]
+ SQLite[SQLite local] -. implementa .-> Port
+ PG[SQLAlchemy y PostgreSQL] -. implementa .-> Port
+ App --> BI[Analítica y reposición]
+ XLS[Lectores XLS y XLSX] --> API
+ API --> Print[Etiquetas sin escritura]
+```
+
+La identidad de la variante sigue siendo comercial. Se conservan los contratos de impresión y la baja lógica por DELETE. La baja definitiva pasa por una acción individual explícita. Las transacciones de estado toman bloqueos por código ordenado y vuelven a comprobar saldos y referencias en el servidor. Los documentos de compra en revisión pueden contener referencias todavía no normalizadas. Por eso también se revisan los documentos almacenados antes de eliminar.
+
+La apertura registra procedencia, cantidad y corte por código en tablas propias. La separación de conteos y movimientos permite auditar un recuento sin cambio. Los detalles nuevos de ventas se conservan en tablas dependientes para poder leer ventas anteriores con método desconocido. El saldo siempre se reconstruye a partir del kardex. La selección de reposición se transfiere al formulario de compra sin emitir movimientos. Las decisiones de compra requieren intervención humana.
+
+La conciliación de dos hojas usa un mapa por código y ocupa O(n + m) tiempo esperado y memoria en el navegador. La validación ordena n filas en O(n log n) y realiza búsquedas indexadas por ficha. El costo de los viajes al servidor SQL crece linealmente. No se ha medido con archivos comerciales. Consultar [inventario](INVENTORY.md), [ventas](SALES.md), [datos](DATABASE.md) y [reposición](REPLENISHMENT.md).

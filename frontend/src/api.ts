@@ -10,7 +10,10 @@ export type Product = {
   precio: string;
   copias: number;
   active: boolean;
+  deleted?: boolean;
   print_warning: string;
+  stock?: number;
+  cost?: number | null;
 };
 export type Page = {
   items: Product[];

@@ -56,9 +56,10 @@ class SalesStore(PurchaseStore):
         where, params = filters(q)
         return self._query(
             f"""SELECT id,document,doc_type,branch,issued,status,source,total,paid,payment_status,
-            refunded,total-paid AS balance,detail FROM sales s WHERE {where}
-            ORDER BY issued DESC,created DESC,id LIMIT 25 OFFSET :offset""",
-            offset=(page - 1) * 25,
+            refunded,total-paid AS balance,detail,(SELECT method FROM sale_notes WHERE sale_id=s.id) AS method FROM sales s WHERE {where}
+            ORDER BY issued DESC,created DESC,id"""
+            + (" LIMIT 25 OFFSET :offset" if page else ""),
+            **({"offset": (page - 1) * 25} if page else {}),
             **params,
         )
 
@@ -69,12 +70,18 @@ class SalesStore(PurchaseStore):
         if not row:
             return None
         row.pop("fingerprint")
+        row.update(
+            self._one(
+                "SELECT method,customer,cancel_reason FROM sale_notes WHERE sale_id=:uid", uid=uid
+            )
+            or {}
+        )
         row["balance"] = None if row["paid"] is None else row["total"] - row["paid"]
         row["items"] = self._query(
             "SELECT * FROM sale_items WHERE sale_id=:uid ORDER BY code", uid=uid
         )
         row["returns"] = self._query(
-            """SELECT r.id,r.created,r.kind,r.amount,a.code,a.quantity,a.restock,a.movement_id
+            """SELECT (SELECT reason FROM return_reasons WHERE return_id=r.id) AS reason,r.id,r.created,r.kind,r.amount,a.code,a.quantity,a.restock,a.movement_id
             FROM sale_returns r JOIN sale_return_items a ON a.return_id=r.id
             WHERE r.sale_id=:uid ORDER BY r.created,a.code""",
             uid=uid,
@@ -82,9 +89,20 @@ class SalesStore(PurchaseStore):
         return row
 
     def add_sale(self, head, items):
+        head = head.copy()
+        notes = head.pop("notes")
         self._add("sales", head)
+        self._add("sale_notes", dict(notes, sale_id=head["id"], cancel_reason=""))
         for item in items:
             self._add("sale_items", dict(item, sale_id=head["id"], returned=0, refund=0))
+
+    def cancel_note(self, uid, reason):
+        self._query(
+            """INSERT INTO sale_notes(sale_id,method,customer,cancel_reason) VALUES (:uid,'','',:reason)
+            ON CONFLICT(sale_id) DO UPDATE SET cancel_reason=excluded.cancel_reason RETURNING sale_id""",
+            uid=uid,
+            reason=reason,
+        )
 
     def sold(self, uid, code, mid):
         self._query(
@@ -236,10 +254,30 @@ class SalesStore(PurchaseStore):
             FROM purchase_allocations a JOIN purchase_items b ON a.item_id=b.id JOIN purchases h ON b.purchase_id=h.id
             JOIN suppliers t ON t.id=h.supplier_id WHERE h.status='CONFIRMED')
             SELECT p.codigo AS code,p.marca AS brand,p.modelo AS model,p.color,p.talla AS size,
-            p.categoria AS category,p.precio AS price,k.stock,k.first_in,k.last_move,k.last_zero,k.stock_days,
+            p.categoria AS category,p.precio AS price,COALESCE(k.stock,(SELECT l.quantity FROM stock_lines l WHERE l.code=p.codigo AND l.quantity IS NOT NULL)) AS stock,
+            (SELECT l.cost FROM stock_lines l JOIN stock_batches h ON h.id=l.batch WHERE l.code=p.codigo AND l.cost IS NOT NULL AND h.reversal IS NULL ORDER BY h.cutoff DESC,h.created DESC LIMIT 1) AS opening_cost,k.first_in,k.last_move,k.last_zero,k.stock_days,
             d.last_sale,d.u30,d.u60,d.u90,d.units,d.selling_days,b.supplier,b.material,b.base,b.quantity
             FROM productos p LEFT JOIN stock k ON k.codigo=p.codigo LEFT JOIN demand d ON d.code=p.codigo
             LEFT JOIN bought b ON b.code=p.codigo AND b.rn=1 WHERE p.active AND {" AND ".join(attrs) or "1=1"}
             ORDER BY p.codigo""",
+            **params,
+        )
+
+    def period_purchases(self, q):
+        row = self._one(
+            """SELECT SUM(total) AS amount FROM purchases WHERE status='CONFIRMED'
+                 AND currency='PEN' AND issued BETWEEN :start AND :end""",
+            start=q["since"],
+            end=q["until"],
+        )
+        return row["amount"]
+
+    def payment_mix(self, q):
+        where, params = filters(q)
+        return self._query(
+            f"""SELECT COALESCE(NULLIF(n.method,''),'Sin informar') AS label,
+            COUNT(*) AS documents FROM sales s LEFT JOIN sale_notes n ON n.sale_id=s.id
+            WHERE s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {where}
+            GROUP BY n.method ORDER BY documents DESC""",
             **params,
         )

@@ -25,6 +25,7 @@ ALIASES = {
     "price": "PRECIO|PRECIO UNITARIO|PVENTA",
     "discount": "DESCUENTO|DSCTO",
     "total": "TOTAL|IMPORTE TOTAL|TOTAL DOCUMENTO",
+    "method":"METODO DE PAGO|FORMA DE PAGO",
     "paid": "PAGADO|COBRADO|COBROS",
     "tax": "IGV|IMPUESTO|IMPUESTOS",
     "currency": "MONEDA",
@@ -32,7 +33,6 @@ ALIASES = {
     "material": "MATERIAL",
     "supplier": "PROVEEDOR",
 }
-MAP = {alias: k for k, aliases in ALIASES.items() for alias in [*aliases.split("|"), k.upper()]}
 
 
 def csv_rows(raw, sheet):
@@ -112,7 +112,8 @@ def norm(v):
     return " ".join(text.upper().replace("_", " ").replace(".", "").split())
 
 
-def preview(raw, name, sheet, header, mapping):
+def preview(raw, name, sheet, header, mapping, aliases=ALIASES):
+    lookup={v:k for k, values in aliases.items() for v in [*values.split("|"), k.upper()]}
     reader = READERS.get(Path(name).suffix.lower())
     if not reader:
         raise SaleError("Elige un XLS, XLSX o CSV.")
@@ -135,17 +136,17 @@ def preview(raw, name, sheet, header, mapping):
     if not rows or header > len(rows):
         raise SaleError("No se encontró el encabezado.")
     header = header or 1 + max(
-        range(min(25, len(rows))), key=lambda i: sum(norm(v) in MAP for v in rows[i])
+        range(min(25, len(rows))), key=lambda i: sum(norm(v) in lookup for v in rows[i])
     )
     fields = [norm(v) for v in rows[header - 1]]
     while fields and not fields[-1]:
         fields.pop()
     if not mapping:
         for i, v in enumerate(fields):
-            if v in MAP:
-                mapping.setdefault(MAP[v], i)
+            if v in lookup:
+                mapping.setdefault(lookup[v], i)
     if len(set(mapping.values())) != len(mapping) or any(
-        k not in ALIASES or type(i) != int or not 0 <= i < len(fields) for k, i in mapping.items()
+        k not in aliases or type(i) != int or not 0 <= i < len(fields) for k, i in mapping.items()
     ):
         raise SaleError("Cada campo necesita una columna diferente.")
     output = []

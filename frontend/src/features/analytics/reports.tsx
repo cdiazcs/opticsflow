@@ -20,6 +20,8 @@ export type Query = Record<string, string>;
 type Stats = Record<string, number | null>;
 export type Report<T> = {
   items: T[];
+  methods: { label: string; documents: number }[];
+  slow: { label: string; days: number }[];
   summary: Stats;
   inventory: Stats;
   warnings: string[];
@@ -207,6 +209,9 @@ export function KPIs({ q, compact = false }: { q: Query; compact?: boolean }) {
     ["Ticket promedio", pen(s.ticket)],
     ["Margen bruto", pen(s.margin)],
     ["Documentos", s.documents],
+    ["Compras confirmadas PEN", pen(s.purchases)],
+    ["Sin movimiento ≥ 90 días", i.idle],
+    ["Costo conocido · " + i.cost_coverage + " variantes", pen(i.known_value)],
     ["Ventas brutas sin impuesto", pen(s.gross)],
     ["Descuentos", pen(s.discounts)],
     ["Reversiones", pen(s.refunds)],
@@ -225,12 +230,20 @@ export function KPIs({ q, compact = false }: { q: Query; compact?: boolean }) {
   return (
     <>
       <div className="kpis">
-        {metrics.slice(0, compact ? 4 : undefined).map(([label, v]) => (
-          <div key={label}>
-            <small>{label}</small>
-            <strong>{v ?? "Sin datos"}</strong>
-          </div>
-        ))}
+        {metrics
+          .filter(
+            (_, index) =>
+              !compact ||
+              [0, 1, 2, 3, 4, 5, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21].includes(
+                index,
+              ),
+          )
+          .map(([label, v]) => (
+            <div key={label}>
+              <small>{label}</small>
+              <strong>{v ?? "Sin datos"}</strong>
+            </div>
+          ))}
       </div>
       <p>
         {d.since} — {d.until} · {s.days_with_sales} días con documentos ·{" "}
@@ -242,10 +255,79 @@ export function KPIs({ q, compact = false }: { q: Query; compact?: boolean }) {
             " — " +
             s.previous_until}
       </p>
+      {!compact && (
+        <div className="charts mt-4">
+          <Breakdown
+            title="Compras y ventas del período (S/)"
+            values={[
+              ["Compras", s.purchases],
+              ["Ventas", s.net],
+              ["Ventas anteriores", s.previous],
+            ].map(([name, n]) => ({
+              name: String(name),
+              value: n == null ? null : Number(n) / 100,
+            }))}
+          />
+          <Breakdown
+            title="Documentos por método de pago"
+            values={d.methods.map((m) => ({
+              name: m.label,
+              value: m.documents,
+            }))}
+          />
+          <Breakdown
+            title="Variantes por disponibilidad"
+            values={[
+              { name: "Sin conteo", value: i.unknown },
+              { name: "Agotadas", value: i.depleted },
+              { name: "Críticas", value: i.critical },
+              {
+                name: "Otras",
+                value:
+                  Number(i.tracked) - Number(i.depleted) - Number(i.critical),
+              },
+            ]}
+          />
+          <Breakdown
+            title="Días sin venta · stock positivo"
+            values={d.slow.map((r) => ({ name: r.label, value: r.days }))}
+          />
+        </div>
+      )}
       {d.warnings.length > 0 && (
         <p className="quality">{d.warnings.join(" ")}</p>
       )}
     </>
+  );
+}
+function Breakdown({
+  title,
+  values,
+}: {
+  title: string;
+  values: { name: string; value: number | null }[];
+}) {
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      {values.some((i) => i.value != null) ? (
+        <ResponsiveContainer width="100%" height={210}>
+          <ComposedChart data={values}>
+            <XAxis dataKey="name" />
+            <YAxis />
+            <Tooltip />
+            <Bar
+              dataKey="value"
+              name={title}
+              fill="var(--brand)"
+              maxBarSize={45}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      ) : (
+        <Empty>Sin información suficiente.</Empty>
+      )}
+    </section>
   );
 }
 export function DashboardSales() {
@@ -255,7 +337,7 @@ export function DashboardSales() {
       <div className="actions justify-between">
         <h2>Ventas del período</h2>
         <div className="actions">
-          <Filters q={q} change={change} compact />
+          <Filters q={q} change={change} />
           <Link
             className="textlink actions"
             to={"/analytics?" + new URLSearchParams(q)}
@@ -357,7 +439,11 @@ function Mini({ title, name, q }: { title: string; name: string; q: Query }) {
     <section className="panel">
       <h2>{title}</h2>
       {data ? (
-        <Chart rows={data.items} trend={name === "sales-trend"} />
+        <Chart
+          rows={data.items}
+          metric={q.metric}
+          trend={name === "sales-trend"}
+        />
       ) : (
         <Load error={error} />
       )}
@@ -596,6 +682,16 @@ export function Analytics() {
             title="Diez variantes por ingresos"
             name="top-products"
             q={{ ...shared, metric: "revenue" }}
+          />
+          <Mini
+            title="Diez modelos por unidades"
+            name="top-products"
+            q={{ ...shared, dimension: "model", metric: "units" }}
+          />
+          <Mini
+            title="Mayor margen conocido"
+            name="profitability"
+            q={{ ...shared, metric: "margin" }}
           />
           <Mini title="Categorías" name="categories" q={shared} />
           <Mini

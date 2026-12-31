@@ -30,6 +30,8 @@ class SaleItem(Input):
 
 
 class Sale(Input):
+    method: Literal["", "Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Mixto"] = ""
+    customer: Text = ""
     branch: Text
     doc_type: Text
     document: Text
@@ -48,12 +50,17 @@ class SaleReturnItem(Input):
     restock: bool
 
 
-class SaleReturn(Input):
+class Reason(Input):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+class SaleReturn(Reason):
     key: UUID = Field(strict=False)
     items: list[SaleReturnItem] = Field(min_length=1, max_length=300)
 
 
 class ImportRow(Input):
+    method: Text = ""
     row: int = Field(ge=1, le=5000)
     branch: Text = ""
     doc_type: Text = ""
@@ -84,6 +91,7 @@ class SalesImport(Input):
 def listing(
     repo: Repo,
     page: Page = 1,
+    export: bool = False,
     since: date | None = None,
     until: date | None = None,
     branch: Text = "",
@@ -93,18 +101,35 @@ def listing(
     status: Text = "",
     source: Text = "",
 ):
-    return repo.sales(
-        dict(
-            since=str(since or ""),
-            until=str(until or ""),
-            branch=clean(branch),
-            brand=clean(brand),
-            model=clean(model),
-            category=clean(category),
-            status=clean(status),
-            source=clean(source),
-        ),
-        page,
+    filters = dict(
+        since=str(since or ""),
+        until=str(until or ""),
+        branch=clean(branch),
+        brand=clean(brand),
+        model=clean(model),
+        category=clean(category),
+        status=clean(status),
+        source=clean(source),
+    )
+    if not export:
+        return repo.sales(filters, page)
+    from fastapi import Response
+    from ....infrastructure.excel.reports import render
+
+    with repo.snapshot():
+        rows = repo.sales(filters, None)
+    report = dict(
+        report="ventas",
+        items=rows,
+        since=since or "",
+        until=until or "",
+        source=source or "Todas",
+        warnings=["Detalle documental. Verifica estados y reversiones."],
+    )
+    return Response(
+        render(report, filters, "xlsx", {}),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=ventas.xlsx"},
     )
 
 
@@ -166,5 +191,5 @@ def returns(uid: str, data: SaleReturn, repo: Repo):
 
 
 @router.post("/{uid}/cancel")
-def cancel(uid: str, repo: Repo):
-    return sales.reverse(repo, uid)
+def cancel(uid: str, repo: Repo, data: Reason):
+    return sales.reverse(repo, uid, reason=data.reason)

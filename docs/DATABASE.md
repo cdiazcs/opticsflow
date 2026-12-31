@@ -46,3 +46,41 @@ PostgreSQL 16.4 local por socket Unix. Una muestra sintética por tamaño con 10
 Un B-tree mantiene claves ordenadas en un árbol equilibrado. Index Scan localiza el inicio y recorre coincidencias, típicamente O(log N + k) para k filas contiguas. Código usó su índice único. Marca usó (marca,codigo) mediante Bitmap Index Scan con 1000 filas e Index Scan después. La igualdad por código no mide la búsqueda libre REST.
 
 Sequential Scan lee la tabla completa, O(N) para el fragmento de modelo con comodín inicial. OFFSET descarta filas hasta la posición solicitada, O(offset + 25) en el recorrido ordenado observado. Estado y página usaron el índice de código. El índice (active,codigo) apunta a listas ordenadas de un estado minoritario. Su beneficio queda por medir con bajas reales simuladas. Cada índice consume espacio O(N) y añade trabajo a las escrituras, típicamente O(log N) por inserción. Estas muestras no predicen latencias de producción.
+
+## Operaciones y migración integral · 0005
+
+SQLite REST se utiliza por defecto en desarrollo. PostgreSQL de prueba exige una base con sufijo _test y crea esquemas efímeros. Para operación local se recomienda PostgreSQL 16, rol de aplicación sin privilegios administrativos y volumen pg_catalog_data. Mantén estable el nombre de proyecto Compose. El pool comprueba conexiones y limita concurrencia. La preparación consulta la versión Alembic. No basta que el proceso esté vivo.
+
+La revisión 0005 añade tablas auxiliares sin reescribir movimientos. En SQLite su creación es transaccional e idempotente. El índice parcial one_opening se aplica solo a cantidades informadas, incluido cero. Las lecturas de saldo aprovechan ix_mov_code_id. Las escrituras bloquean las variantes en orden de código en PostgreSQL y usan BEGIN IMMEDIATE en SQLite.
+
+```mermaid
+erDiagram
+ productos ||--o{ movimientos : registra
+ productos ||--o{ stock_lines : participa
+ stock_batches ||--|{ stock_lines : contiene
+ productos ||--o{ physical_counts : concilia
+ suppliers ||--o{ purchases : provee
+ purchases ||--o{ purchase_items : detalla
+ purchase_items ||--o{ purchase_allocations : distribuye
+ productos ||--o{ purchase_allocations : recibe
+ sales ||--o{ sale_items : incluye
+ productos ||--o{ sale_items : identifica
+ sales ||--o| sale_notes : complementa
+ sales ||--o{ sale_returns : compensa
+ sale_returns ||--o| return_reasons : explica
+```
+
+### Transferencia REST
+
+Usa una copia coherente de SQLite REST de la revisión de ventas o posterior. El catálogo legacy tiene otro esquema. Detén las escrituras durante el corte autorizado y prueba primero en aislamiento. Apunta OPTICSFLOW_DATABASE_URL a una base PostgreSQL vacía, con un usuario propietario del esquema de destino. Configura el secreto fuera del repositorio. El servidor Compose no publica el puerto de PostgreSQL. Si usas Compose, ejecuta dentro del servicio api con la copia montada de solo lectura.
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/python -m src.opticsflow.tools.transfer /ruta/copia.sqlite --dry-run
+```
+
+Se abre SQLite en modo lectura. Se verifican integridad, claves foráneas, tablas desconocidas y destino vacío. Se copian tablas en orden de dependencia por bloques de 500, conservando identificadores referenciados y regenerando la clave calculada del catálogo. Se revisan conteos, cadena de saldos y saldos finales. El ensayo ejecuta las inserciones y revierte la transacción. Solo con autorización, respaldo y conciliación sustituye --dry-run por --apply. No se mezclan datos con un destino poblado. Revisa adicionalmente totales monetarios, referencias y casos de devolución. Conserva el origen hasta validar el cambio.
+
+## Bajas · 0006
+
+La migración agrega removal_receipts y removed_products. La primera conserva la clave y la huella de selección de cada baja o el motivo de reversión del lote. La segunda asocia las fichas retiradas con su comprobante. Restaurar quita la asociación y conserva el comprobante para impedir que un reintento vuelva a descontar stock. SQLite inicializa ambas tablas al arrancar la API. En PostgreSQL respalda la base y aplica alembic upgrade head antes de arrancar. Un downgrade perdería esta distinción de estados.

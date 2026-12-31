@@ -5,6 +5,7 @@ import { request, useRead } from "../../api";
 import { Heading, ErrorBox, Pager, Modal } from "../../components/ui";
 const labels: Record<string, string> = {
   issued: "Fecha",
+  method: "Método de pago",
   branch: "Sucursal",
   doc_type: "Tipo",
   document: "Documento",

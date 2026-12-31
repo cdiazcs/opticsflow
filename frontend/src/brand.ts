@@ -9,5 +9,5 @@ export const brand = {
   primary: "#4d56f2",
   mint: "#5ed5a7",
   demonstration,
-  template: demonstration ? "v1" : "fml-v2",
+  template: demonstration ? "v1" : "fml-original",
 };

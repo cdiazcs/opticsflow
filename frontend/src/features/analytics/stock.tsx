@@ -13,6 +13,8 @@ import { Heading, Empty, Load, Pager } from "../../components/ui";
 import { useFilters, Export, options, type Report } from "./reports";
 import { pen } from "../sales/views";
 type StockRow = {
+  selling_days: number;
+  target: number | null;
   code: string;
   brand: string;
   model: string;
@@ -40,6 +42,19 @@ type StockRow = {
 export function StockReport({ aging = false }: { aging?: boolean }) {
   const { q, change } = useFilters();
   const [selected, set] = useState<Record<string, number>>({});
+  const [known, remember] = useState<Record<string, StockRow>>({});
+  const selectedRows = Object.entries(selected).filter(
+    ([, quantity]) => quantity > 0,
+  );
+  const proposal = selectedRows.map(([code, quantity]) => ({
+    code,
+    quantity,
+    cost: known[code]?.unit_cost,
+  }));
+  const budget =
+    proposal.length && proposal.every((r) => r.cost != null)
+      ? proposal.reduce((sum, r) => sum + r.cost! * r.quantity, 0)
+      : null;
   function apply(k: string, v: string) {
     if (k !== "page") set({});
     change(k, v);
@@ -146,6 +161,7 @@ export function StockReport({ aging = false }: { aging?: boolean }) {
                   {options({
                     code: "Variante",
                     brand: "Marca",
+                    model: "Modelo",
                     category: "Categoría",
                     color: "Color",
                     material: "Material",
@@ -233,6 +249,35 @@ export function StockReport({ aging = false }: { aging?: boolean }) {
                 : "Se exportará el informe completo. Selecciona filas para ajustar cantidades."}
             </p>
           )}
+          {!aging && (
+            <div className="actions mt-4">
+              <strong>Presupuesto · {pen(budget)}</strong>
+              {q.group && q.group !== "code" ? (
+                <p>
+                  Surtido orientativo. Elige variantes antes de crear una
+                  compra.
+                </p>
+              ) : (
+                proposal.length > 0 &&
+                proposal.every(
+                  (r) =>
+                    Number.isSafeInteger(r.quantity) && r.quantity <= 1000000,
+                ) && (
+                  <Link
+                    className="btn primary"
+                    to="/purchases/new"
+                    state={{ proposal }}
+                  >
+                    Crear borrador de compra
+                  </Link>
+                )
+              )}
+              <p>
+                Incluye solo pedidos confirmados aún no recibidos. El borrador
+                requiere revisar proveedor, costos e impuestos.
+              </p>
+            </div>
+          )}
           {!data.items.length ? (
             <Empty>Sin variantes activas para estos filtros.</Empty>
           ) : (
@@ -278,6 +323,7 @@ export function StockReport({ aging = false }: { aging?: boolean }) {
                             aria-label={"Elegir " + r.code}
                             checked={Object.hasOwn(selected, r.code)}
                             onChange={(e) => {
+                              remember({ ...known, [r.code]: r });
                               const next = { ...selected };
                               if (e.target.checked)
                                 next[r.code] = r.suggested ?? 0;
@@ -329,12 +375,19 @@ export function StockReport({ aging = false }: { aging?: boolean }) {
                           </td>
                           <td>
                             <span
-                              className={
-                                "badge " +
-                                (r.priority === "Revisar" ? "amber" : "")
-                              }
+                              className={"badge " + ("priority-" + r.priority)}
                             >
-                              {r.priority}
+                              {
+                                (
+                                  {
+                                    Alta: "Urgente",
+                                    Media: "Próxima",
+                                    Baja: "Suficiente",
+                                    Lenta: "Baja rotación",
+                                    Revisar: "Insuficiente",
+                                  } as Record<string, string>
+                                )[r.priority]
+                              }
                             </span>
                           </td>
                           <td>
@@ -348,8 +401,10 @@ export function StockReport({ aging = false }: { aging?: boolean }) {
                           <td>
                             {r.reason}
                             <small>
-                              Demanda {r.daily ?? "—"}/día · Punto{" "}
-                              {r.reorder ?? "—"} · Posición {r.position ?? "—"}
+                              {r.selling_days} días con ventas · Objetivo{" "}
+                              {r.target ?? "—"} · Demanda {r.daily ?? "—"}/día ·
+                              Punto {r.reorder ?? "—"} · Posición{" "}
+                              {r.position ?? "—"}
                             </small>
                           </td>
                         </>

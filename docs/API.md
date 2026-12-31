@@ -4,7 +4,7 @@ Uso local con documentos ficticios. Levanta Uvicorn siguiendo [desarrollo](DEVEL
 
 ## Sesión y salud
 
-Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0004). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
+Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0006). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
 
 ```bash
 base=http://127.0.0.1:8000
@@ -147,3 +147,18 @@ Ejemplo de borrador sintético para una variante ya registrada.
 ```
 
 Para bimestres usa GET /api/v1/analytics/sales-trend?period=year&grain=bimester. Para ABC usa metric=units, revenue o margin, dimension=code y límites a=80 y b=95. page empieza en 1 y size admite 1–500. period=custom requiere since y until ISO. Las exportaciones incluyen todo el resultado filtrado. Consulta /docs para los valores admitidos y [ventas](SALES.md), [indicadores](ANALYTICS.md) y [reposición](REPLENISHMENT.md) para su interpretación.
+
+## Operaciones · 0005
+
+- POST /api/v1/products/manage recibe codes y action (archive, restore o purge individual). Un conflicto aborta la selección.
+- GET /api/v1/inventory/import/template y /history bajo el mismo prefijo entregan el libro y los últimos lotes. POST preview utiliza multipart, validate y confirm admiten mode (catalog, stock, both), branch, cutoff y rows. POST /api/v1/inventory/import/{id}/reverse requiere reason.
+- POST /api/v1/inventory/counts recibe code, quantity observado, reason y key UUID.
+- GET /api/v1/system informa del motor configurado, versión, entorno y conectividad. Sin metadatos de respaldo devuelve null. La sucursal se obtiene del perfil visual.
+- GET /api/v1/sales?export=true descarga el Excel filtrado. Los POST de cancel y returns exigen reason.
+
+## Bajas · 0006
+
+- GET /api/v1/products acepta status active, inactive (archivados), deleted o all.
+- POST /api/v1/products/removals/preview recibe codes y devuelve las filas de la propuesta con stock, costo unitario en céntimos o null, último movimiento y tipo de baja.
+- POST /api/v1/products/removals/confirm recibe key (UUID nuevo por operación), items (propuesta completa), confirmed, reason, write_off y phrase. Conserva la clave al reintentar. Un cambio de saldo o una clave reutilizada para otra propuesta da 409. El borrado definitivo no se restaura.
+- GET /api/v1/inventory/import/history?page=1 devuelve 50 lotes por página. GET /api/v1/inventory/import/{id}/review muestra líneas y conflictos. El POST de reversión vuelve a comprobarlos.

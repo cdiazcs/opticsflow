@@ -1,7 +1,8 @@
 """Original v1. Coordenadas en puntos de la LK-B24, 8 por mm."""
 
-from html import escape
 import unicodedata
+from html import escape
+
 from ...domain.exceptions import LabelValidationError
 from ...domain.products import validar_codigo
 from .templates import Face, Layout
@@ -11,7 +12,7 @@ def _ascii_zpl(texto):
     return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
 
 
-def textos(r, formato="pdf"):
+def textos(r, formato="pdf", layout=Layout()):
     lineas = []
     problemas = []
     for i, campo in enumerate(("categoria", "marca", "modelo", "precio")):
@@ -37,7 +38,7 @@ def textos(r, formato="pdf"):
         lineas.append((22, 27 + i * 24, size, s, i == 0))
     if problemas:
         raise LabelValidationError(f"{r['codigo']} · " + ", ".join(problemas))
-    return lineas + [(302, 27, 19, "OPTICA DEMO", False), (347, 105, 19, r["codigo"], False)]
+    return lineas + [(302, 27, 19, layout.header, False), (347, 105, 19, r["codigo"], False)]
 
 
 def validar_etiqueta(r, formato="pdf"):
@@ -62,7 +63,7 @@ def svg(r, layout=Layout(), face: Face = "full"):
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" {physical}viewBox="{layout.view(face)}" font-family="Courier New,monospace">'
     ]
-    for x, y, z, t, b in layout.lines(r, textos(r, "svg")):
+    for x, y, z, t, b in layout.lines(textos(r, "svg", layout)):
         parts.append(
             f'<text x="{x}" y="{y}" font-size="{z}" font-weight="{700 if b else 400}">{escape(t)}</text>'
         )
@@ -75,12 +76,10 @@ def svg(r, layout=Layout(), face: Face = "full"):
 
 def zpl(r, n, layout=Layout()):
     out = ["^XA^PW507^LL124^LH0,0"]
-    for x, y, z, s, b in layout.lines(r, textos(r, "zpl")):
+    for index, (x, y, z, s, b) in enumerate(layout.lines(textos(r, "zpl", layout))):
         s = _ascii_zpl(s)
-        width = min(z, 245 // len(s)) if layout.template == "v1" else round(z * 0.72)
+        width = z if index == 4 else min(z, 245 // len(s))
         out.append(f"^FO{x},{y - z + 2}^A0N,{z},{width}^FD{s}^FS")
-        if b and layout.template != "v1":
-            out.append(f"^FO{x + 1},{y - z + 2}^A0N,{z},{width}^FD{s}^FS")
     for x, y, w, h in layout.bars(r["codigo"]):
         out.append(f"^FO{x},{y}^GB{w},{h},{w},B,0^FS")
     return ("\n".join(out) + f"\n^PQ{n}^XZ\n").encode("ascii")
@@ -97,7 +96,7 @@ def pdf(items, layout=Layout()):
     pages = []
     for r, n in items:
         cmds = ["q .354330709 0 0 .354330709 0 0 cm"]
-        for x, y, z, s, b in layout.lines(r, textos(r)):
+        for x, y, z, s, b in layout.lines(textos(r, "pdf", layout)):
             h = s.encode("cp1252").hex()
             cmds.append(f"BT /F{int(b)} {z} Tf {x} {124 - y} Td <{h}> Tj ET")
         cmds.extend(f"{x} {124 - y - h} {w} {h} re f" for x, y, w, h in layout.bars(r["codigo"]))

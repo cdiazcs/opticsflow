@@ -3,6 +3,7 @@ from collections import Counter
 from ..domain.exceptions import InvalidProductError, VariantConflictError
 from ..domain.identity import clave_variante, identidad
 from ..domain.products import validar
+from .opening import record_catalog_batch
 from .ports import ManagedRepository
 from .products import misma_ficha
 
@@ -44,7 +45,7 @@ def analizar(repo: ManagedRepository, rows: list[dict], *, confirmar=False) -> d
     cuenta = Counter()
     codes = [p["codigo"] for _, p, _ in preparados if p]
     keys = [k for _, _, k in preparados if k]
-    with (repo.transaction() if confirmar else repo.snapshot()):
+    with repo.transaction() if confirmar else repo.snapshot():
         existentes = repo.candidates(codes, keys)
         por_codigo = {p["codigo"]: p for p in existentes}
         por_variante = {p["variante"]: p for p in existentes}
@@ -68,4 +69,6 @@ def analizar(repo: ManagedRepository, rows: list[dict], *, confirmar=False) -> d
             salida.append(dict(item, status=estado))
         if confirmar:
             repo.insert_many(nuevos)
+            if nuevos:
+                record_catalog_batch(repo, nuevos)
     return {"rows": salida, "summary": {"total": len(rows), **cuenta}}

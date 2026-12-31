@@ -57,7 +57,7 @@ class Options(BaseModel):
     pack: int = Field(1, ge=1, le=1000)
     verified: bool = False
     group: Literal[
-        "code", "brand", "category", "color", "size", "material", "supplier", "price_band"
+        "code", "brand", "category","model", "color", "size", "material", "supplier", "price_band"
     ] = "code"
     sort: Literal[
         "", "stock", "suggested", "units", "coverage", "investment", "age", "days_since_sale"

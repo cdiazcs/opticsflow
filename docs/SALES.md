@@ -23,3 +23,20 @@ La clave única combina sucursal, tipo y número normalizado sin espacios ni cer
 ## Evidencia pendiente
 
 No se encontraron private_samples/invoices ni private_samples/sales durante el día 6. Queda pendiente verificar, en vista previa local, hojas, encabezados, períodos, líneas, cantidades, productos, incertidumbres, impuestos y totales de los originales. Comparar los identificadores entre fuentes antes de cualquier confirmación. No adjuntar archivos reales ni capturas privadas.
+
+## Corte, medios de pago y motivos
+
+Una apertura importada corresponde al cierre del día de corte. Para esa variante, la salida requiere la misma sucursal y una fecha posterior. Las aperturas manuales antiguas sin metadatos no permiten deducir un corte. Verifica sus fechas antes de habilitar operaciones. Los reportes externos parten en modo histórico. La serie forma parte de document, por ejemplo B001-00123. El resumen por documento comparte identidad con las líneas. Si la fuente utiliza otros números para la misma operación, concílialos antes de importar.
+
+Se admiten Efectivo, Yape, Plin, Tarjeta, Transferencia y Mixto. El método puede quedar desconocido. Mixto no descompone el importe por canal. El cliente opcional es un alias interno. Evita información sensible. El Excel de ventas exporta cabeceras filtradas y omite el alias. Los importes se expresan en céntimos. Para devoluciones o anulaciones incluye reason obligatorio. La clave de devolución identifica un intento con el mismo contenido y motivo. Para reintegrar existencias de una ficha archivada primero hay que restaurarla.
+
+```mermaid
+flowchart TD
+ Historico --> Validar --> SinSalida[Informe sin movimiento]
+ Nueva --> Borrador --> Confirmar
+ Operativa --> Conciliar --> Confirmar
+ Confirmar -->|Saldo y fecha válidos| SALE
+ SALE --> Devolver -->|Apta| RETURN_IN
+ Devolver -->|Dañada| SinReingreso
+ SALE -->|Anular con motivo| Compensar
+```

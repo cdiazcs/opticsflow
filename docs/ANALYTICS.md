@@ -19,3 +19,9 @@ Los informes usan la fecha de emisión local (America/Lima). Semana ISO, bimestr
 SQL agrupa primero por documento y luego por fecha para evitar multiplicar cobros al unir líneas. Con D fechas y G grupos, la aplicación procesa O(D) fechas y ordena O(G log G) en memoria O(D + G). Para M movimientos, las ventanas SQL pueden requerir O(M log M) por ordenación. Se transmite una fila por variante activa y se pagina tras clasificar. Conviene medir con volúmenes reales antes de materializar resúmenes.
 
 Excel y CSV incluyen filtros, fecha, advertencias, fuente y totales aditivos disponibles en céntimos PEN. Se escapan prefijos de fórmula. Usa XLSX para conservar códigos como texto, o importa CSV con separador punto y coma y columna código de tipo texto. Abrir CSV automáticamente puede eliminar ceros en algunas hojas de cálculo.
+
+## Panel ejecutivo
+
+El selector controla la ventana de ventas. El stock es actual y global. Los filtros por atributos se aplican a las variantes. La compra confirmada del período usa el total de comprobantes de compra en PEN por fecha de emisión. Cuando el filtro de ventas no se puede atribuir a las compras se omite la cifra. La comparación no representa flujo de caja. El gráfico de métodos cuenta documentos por método declarado, no soles cobrados.
+
+El costo indicativo procede de la última base de compra confirmada por unidad o, en su ausencia, del costo declarado en la importación vigente. Se publica el subtotal con costo conocido y la cobertura en variantes. No se usa para completar costos históricos de venta. El indicador sin movimiento exige saldo positivo y al menos 90 días desde el último movimiento. El gráfico de baja rotación separa días desde la última venta de antigüedad física. Las fichas sin fecha de venta se revisan en inventario.

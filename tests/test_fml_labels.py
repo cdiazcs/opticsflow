@@ -2,6 +2,7 @@ import unittest
 from xml.etree import ElementTree
 
 from datos_sinteticos import producto
+
 from src.opticsflow.domain.exceptions import LabelValidationError
 from src.opticsflow.infrastructure.printing.barcode import barras
 from src.opticsflow.infrastructure.printing.renderer import pdf, svg, zpl
@@ -16,13 +17,15 @@ class FmlLabels(unittest.TestCase):
         self.assertEqual((root.get("width"), root.get("height")), ("63.4mm", "15.5mm"))
         fields = {node.text: node.attrib for node in root.findall("{*}text")}
         self.assertEqual(fields["UNISEX"]["font-weight"], "700")
-        self.assertEqual(fields["DEMO"]["y"], fields["S/50"]["y"])
-        self.assertLess(int(fields["DEMO"]["x"]), int(fields["S/50"]["x"]))
+        self.assertEqual(
+            [int(fields[k]["y"]) for k in ("UNISEX", "DEMO", "M1", "S/ 50.00")], [27, 51, 75, 99]
+        )
+        self.assertEqual({fields[k]["x"] for k in ("UNISEX", "DEMO", "M1", "S/ 50.00")}, {"22"})
         self.assertLess(int(fields["FML - LA MOLINA"]["y"]), 36)
         self.assertGreater(int(fields["00000007"]["y"]), 80)
-        for face, box in [("product", "254 0 253 124"), ("barcode", "0 0 254 124")]:
+        for face, box in [("product", "0 0 282 124"), ("barcode", "282 0 225 124")]:
             self.assertEqual(ElementTree.fromstring(svg(row, layout, face)).get("viewBox"), box)
-        self.assertIn("S/12.50", svg(producto(), layout))
+        self.assertIn("S/ 12.50", svg(producto(), layout))
         self.assertEqual(svg(row), svg(row, Layout("v1")))
         self.assertIn("OPTICA DEMO", svg(row))
 
@@ -35,7 +38,7 @@ class FmlLabels(unittest.TestCase):
             self.assertIn(b"^PW507^LL124", commands)
             self.assertIn(b"^FD00000007^FS", commands)
             self.assertIn(b"00000007".hex().encode(), doc)
-            expected = [(x - 314 + 37 + dx, w) for x, w in barras(row["codigo"])]
+            expected = [(x + dx, w) for x, w in barras(row["codigo"])]
             rects = ElementTree.fromstring(svg(row, layout)).findall("{*}rect")
             self.assertEqual([(int(r.get("x")), int(r.get("width"))) for r in rects], expected)
             for x, w in expected:
@@ -46,8 +49,41 @@ class FmlLabels(unittest.TestCase):
         for row, layout in [
             (producto(), Layout("fml-v2", 0, -4)),
             (producto(), Layout("v1", 20, 0)),
-            (producto(modelo="A" * 35), Layout("fml-v2")),
+            (producto(modelo="A" * 39), Layout("fml-v2")),
         ]:
             for render in (svg, lambda r, l: pdf([(r, 1)], l), lambda r, l: zpl(r, 1, l)):
                 with self.assertRaises(LabelValidationError):
                     render(row, layout)
+
+    def test_geometry_identical_to_original(self):
+        row = producto(codigo="00002074", precio="180.00")
+        for name in ("fml-original", "fml-v2"):
+            for dx, dy in [(0, 0), (0.5, -0.25)]:
+                demo = Layout("v1", dx, dy)
+                fml = Layout(name, dx, dy)
+                reference = ElementTree.fromstring(svg(row, demo))
+                actual = ElementTree.fromstring(svg(row, fml))
+                self.assertEqual(
+                    [(i.tag, i.attrib) for i in reference], [(i.tag, i.attrib) for i in actual]
+                )
+                self.assertEqual(
+                    list(actual.itertext()),
+                    ["UNISEX", "DEMO", "M1", "S/ 180.00", "FML - LA MOLINA", "00002074"],
+                )
+                self.assertEqual(actual[4].get("x"), str(302 + round(dx * 8)))
+
+                def stream(layout):
+                    return pdf([(row, 1)], layout).split(b"stream\n")[1].split(b"endstream")[0]
+
+                self.assertEqual(
+                    stream(demo).replace(
+                        b"OPTICA DEMO".hex().encode(), b"FML - LA MOLINA".hex().encode()
+                    ),
+                    stream(fml),
+                )
+                self.assertEqual(
+                    zpl(row, 1, demo).replace(
+                        b"^A0N,19,19^FDOPTICA DEMO", b"^A0N,19,19^FDFML - LA MOLINA"
+                    ),
+                    zpl(row, 1, fml),
+                )

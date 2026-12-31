@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, FileUp, Plus, Trash2, X } from "lucide-react";
 import { request, useRead, useSave, money, type Page } from "../../api";
@@ -230,7 +230,24 @@ export function PurchaseEditor({
   current?: Order;
   finish?: () => void;
 }) {
-  const [data, set] = useState(() => draft(current));
+  const proposal:
+    { code: string; quantity: number; cost: number | null }[] | undefined =
+    useLocation().state?.proposal;
+  const [data, set] = useState(() => {
+    const d = draft(current);
+    if (!current && !upload && proposal?.length) {
+      d.items = proposal.map(({ code, quantity, cost }) =>
+        line({
+          internal: code,
+          quantity,
+          allocations: [{ code, quantity }],
+          cost: cost == null ? "" : (cost / 100).toFixed(2),
+          base: cost == null ? "" : ((cost * quantity) / 100).toFixed(2),
+        }),
+      );
+    }
+    return d;
+  });
   const [stage, go] = useState(upload ? 0 : 2);
   const nav = useNavigate();
   const extract = useMutation({

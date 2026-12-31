@@ -62,6 +62,95 @@ class PurchaseCases:
     async def stock(self):
         return (await self.request("GET", ROOT + "inventory/" + CODE)).json()["balance"]
 
+    async def test_integrated_flow(self):
+        from tests_rest.test_sales import ROW, SALE, SALES
+
+        data = await self.fixture()
+        book = contract.xlsx(("CODIGO", "STOCK"), (7, 100))
+        url = ROOT + "inventory/import/"
+        preview = await self.request(
+            "POST", url + "preview", files={"file": ("demo.xlsx", book)}, data={"sheet": "Sheet"}
+        )
+        batch = dict(
+            rows=preview.json()["rows"], mode="stock", branch="La Molina", cutoff="2025-01-01"
+        )
+        for _ in range(2):
+            await self.request("POST", url + "confirm", json=batch)
+            self.assertEqual(await self.stock(), 100)
+        data.update(subtotal="200", tax="20", total="220")
+        data["items"][0].update(
+            base="200", tax="20", quantity=20, allocations=[dict(code=CODE, quantity=20)]
+        )
+        purchase = await self.order(data)
+        await self.request("POST", purchase + "/confirm", json=REVIEW)
+        self.assertEqual(await self.stock(), 120)
+        await self.request(
+            "POST", contract.LABELS + "pdf?template=fml-v2", json={"copies": {CODE: 3}}
+        )
+        self.assertEqual(await self.stock(), 120)
+        sale = dict(SALE, branch="La Molina", method="Yape", items=[dict(ROW, quantity=5)])
+
+        async def create(**changes):
+            return (
+                SALES
+                + "/"
+                + (await self.request("POST", SALES, 201, json=dict(sale, **changes))).json()["id"]
+            )
+
+        before = await create(document="OLD", issued="2025-01-01")
+        await self.request("POST", before + "/confirm", 409)
+        path = await create()
+        for _ in range(2):
+            await self.request("POST", path + "/confirm")
+            self.assertEqual(await self.stock(), 115)
+        body = dict(key=str(uuid4()), items=[dict(code=CODE, quantity=2, restock=True)])
+        await self.request("POST", path + "/returns", 422, json=body)
+        await self.request("POST", path + "/returns", json=dict(body, reason="Cambio"))
+        self.assertEqual(await self.stock(), 117)
+        other = await create(document="D-2")
+        await self.request("POST", other + "/confirm")
+        await self.request("POST", other + "/cancel", 422, json={})
+        for _ in range(2):
+            await self.request("POST", other + "/cancel", json={"reason": "Error"})
+        self.assertEqual(await self.stock(), 117)
+        self.assertEqual(len((await self.request("GET", ROOT + "inventory/movements")).json()), 6)
+        report = (await self.request("GET", ROOT + "analytics/summary?branch=La%20Molina")).json()
+        self.assertEqual(report["summary"]["units"], 3)
+        self.assertEqual(
+            (await self.request("GET", ROOT + "replenishment/" + CODE)).json()["items"][0]["stock"],
+            117,
+        )
+        self.assertTrue(
+            (await self.request("GET", SALES + "?export=true")).content.startswith(b"PK")
+        )
+        await self.request(
+            "POST",
+            url + (await self.request("GET", url + "history")).json()[0]["id"] + "/reverse",
+            409,
+            json=dict(reason="Error"),
+        )
+
+    async def test_removal_preserves_documents(self):
+        from tests_rest.test_sales import SALE, SALES
+
+        path = await self.order(await self.fixture())
+        await self.request("POST", path + "/confirm", json=REVIEW)
+        sale = SALES + "/" + (await self.request("POST", SALES, 201, json=SALE)).json()["id"]
+        await self.request("POST", sale + "/confirm")
+        before = [(await self.request("GET", url)).json() for url in (path, sale)]
+        base = contract.BASE + "/removals/"
+        items = (await self.request("POST", base + "preview", json=dict(codes=[CODE]))).json()
+        self.assertEqual(items[0]["stock"], 9)
+        await self.request(
+            "POST",
+            base + "confirm",
+            json=dict(
+                items=items, key=str(uuid4()), confirmed=True, write_off=True, reason="Retiro"
+            ),
+        )
+        self.assertEqual(before, [(await self.request("GET", url)).json() for url in (path, sale)])
+        await self.request("POST", SALES, 409, json=dict(SALE, document="OTHER"))
+
     async def test_purchase_end_to_end(self):
         data = await self.fixture()
         checked = await self.request("POST", ROOT + "invoices/validate", json=data)

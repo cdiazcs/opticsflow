@@ -48,7 +48,7 @@ def review(repo, batch, confirm=False):
     for rows in groups.values():
         try:
             data = dict(rows[0], items=[])
-            for k in ("issued", "currency", "external_ref", "tax", "paid", "total"):
+            for k in ("issued", "currency", "external_ref", "method", "tax", "paid", "total"):
                 nonempty = {r[k] for r in rows if r.get(k)}
                 if len(nonempty) > 1:
                     raise SaleConflict("Cabeceras distintas.")
@@ -73,6 +73,13 @@ def review(repo, batch, confirm=False):
                         raise SaleError("Cantidad inválida.")
                     data["items"].append(dict(row, quantity=int(row["quantity"])))
             prior, head, items = inspect_sale(repo, data, operational)
+            if operational and not prior:
+                for item in items:
+                    opening = repo.opening(item["code"])
+                    if opening and (
+                        head["issued"] <= opening["cutoff"] or head["branch"] != opening["branch"]
+                    ):
+                        raise SaleConflict("Revisa corte y sede")
             status = "DUPLICATE" if prior else "VALID"
             if not prior:
                 accepted.append((head, items))

@@ -33,14 +33,47 @@ test("FML · selector, calibración y prueba completa desde una cara", async ({
     path: "test-results/fml-labels.png",
     fullPage: true,
   });
+  const commercial = await image();
+  await page.getByLabel("Plantilla").selectOption("v1");
+  await expect.poll(image).toContain("OPTICA DEMO");
+  const demo = await image();
+  const comparison = await page.context().newPage();
+  await comparison.setViewportSize({ width: 960, height: 660 });
+  await comparison.setContent(
+    "<style>body{margin:32px;background:#f3f5fc;font:16px system-ui;color:#252560}img{width:830px;display:block;padding:18px;background:white}</style>" +
+      [
+        ["Original v1 · respaldo", demo],
+        ["FML Original", commercial],
+      ]
+        .map(
+          ([title, svg]) =>
+            "<h2>" +
+            title +
+            '</h2><img src="data:image/svg+xml;charset=utf-8,' +
+            encodeURIComponent(svg) +
+            '">',
+        )
+        .join(""),
+  );
+  await comparison.evaluate(() =>
+    Promise.all(Array.from(document.images, (i) => i.decode())),
+  );
+  await comparison.screenshot({
+    path: "test-results/comparison.png",
+    fullPage: true,
+  });
+  await comparison.close();
+  await page.getByLabel("Plantilla").selectOption("fml-original");
+  await expect.poll(image).toContain("FML - LA MOLINA");
   await page.getByRole("button", { name: "Producto", exact: true }).click();
-  await expect.poll(image).toContain("254 0 253 124");
+  await expect.poll(image).toContain("0 0 282 124");
   await page
     .getByRole("group", { name: "Cara visible" })
     .getByRole("button", { name: "Código", exact: true })
     .click();
+  await expect.poll(image).toContain("282 0 225 124");
   await page.getByLabel("Horizontal (mm)").fill("0.5");
-  await expect.poll(image).toContain('x="41" y="36"');
+  await expect.poll(image).toContain('x="318" y="36"');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,

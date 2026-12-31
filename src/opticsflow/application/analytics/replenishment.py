@@ -70,7 +70,8 @@ def facts(repo, q):
         r["potential"] = int(price * 100) * r["stock"] if r["stock"] is not None else None
         base = r.pop("base")
         qty = r.pop("quantity")
-        r["unit_cost"] = int(round(Decimal(str(base)) * 100 / qty)) if qty else None
+        fallback=r.pop("opening_cost")
+        r["unit_cost"] = int(round(Decimal(str(base)) * 100 / qty)) if qty else fallback
         r["estimated_value"] = (
             r["unit_cost"] * r["stock"]
             if r["unit_cost"] is not None and r["stock"] is not None
@@ -115,13 +116,13 @@ def recommend(row, q):
         why = "Objetivo de cobertura menos posición" if qty else "Posición suficiente"
     return dict(
         row,
-        window=days,
+        target=round(float(target),3) if observable else None,window=days,
         position=position,
         daily=round(float(rate), 5) if observable else None,
         coverage=ratio(stock * days, units) if observable else None,
         reorder=round(float(reorder), 3) if observable else None,
         suggested=qty,
-        priority="Revisar"
+        priority="Lenta" if observable and q["verified"] and not units and stock else "Revisar"
         if qty is None
         else "Alta"
         if qty and position <= reorder

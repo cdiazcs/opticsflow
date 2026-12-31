@@ -23,6 +23,13 @@ def inspect_sale(repo, data, operational):
     fingerprint = signature(
         [{k: v for k, v in head.items() if k not in ("document", "external_ref")}, items]
     )
+    method = data.get("method", "").strip().capitalize()
+    customer = data.get("customer", "").strip()
+    if method not in ("", "Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Mixto"):
+        raise SaleError("Método de pago inválido")
+    head["notes"] = dict(method=method, customer=customer)
+    if method or customer:
+        fingerprint = signature([fingerprint, head["notes"]])
     prior = repo.find_sale(head)
     if prior:
         if prior["fingerprint"] != fingerprint or (
@@ -73,7 +80,8 @@ def get(repo, uid, lock=False):
 
 
 def move(repo, code, quantity, kind, uid):
-    obtener(repo, code, active_only=kind == Kind.SALE)
+    if not obtener(repo, code)["active"]:
+        raise SaleConflict("Restaura la ficha antes de modificar existencias.")
     previous = repo.movement(code)
     reason = ("Venta " if kind == Kind.SALE else "Reintegro ") + uid
     try:
@@ -106,13 +114,22 @@ def confirm_locked(repo, uid):
     if sale["source"] != "OPERATIONAL":
         raise SaleConflict("El historial no modifica stock.")
     for item in sale["items"]:
+        obtener(repo, item["code"], active_only=True)
+        opening = repo.opening(item["code"])
+        if opening and (sale["issued"] <= opening["cutoff"] or sale["branch"] != opening["branch"]):
+            raise SaleConflict(
+                "La salida debe corresponder a la sede y ser posterior al cierre de apertura."
+            )
         mid = move(repo, item["code"], item["quantity"], Kind.SALE, uid)
         repo.sold(uid, item["code"], mid)
     repo.sale_state(uid, "CONFIRMED")
     return get(repo, uid)
 
 
-def reverse(repo, uid, request=None):
+def reverse(repo, uid, request=None, reason=""):
+    reason = (request["reason"] if request else reason).strip()
+    if not reason:
+        raise SaleError("Motivo obligatorio.")
     cancel = request is None
     with repo.transaction():
         sale = get(repo, uid, True)
@@ -121,6 +138,7 @@ def reverse(repo, uid, request=None):
         if cancel:
             if sale["status"] == "CANCELLED":
                 return sale
+            repo.cancel_note(uid, reason)
             if sale["status"] == "DRAFT":
                 repo.sale_state(uid, "CANCELLED")
                 return get(repo, uid)
@@ -135,7 +153,7 @@ def reverse(repo, uid, request=None):
         else:
             key = request["key"]
             parts = sorted(request["items"], key=lambda x: x["code"])
-        fingerprint = signature(parts)
+        fingerprint = signature([parts, reason])
         prior = repo.prior_return(uid, key)
         if prior:
             if prior["fingerprint"] != fingerprint:
@@ -181,6 +199,7 @@ def reverse(repo, uid, request=None):
             ),
             parts,
         )
+        repo.log_operation("return_reasons", dict(return_id=rid, reason=reason))
         repo.sale_state(
             uid,
             "CANCELLED" if cancel else "RETURNED" if complete else "PARTIALLY_RETURNED",

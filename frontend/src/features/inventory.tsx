@@ -1,3 +1,5 @@
+import { Template } from "./opening";
+import { Export } from "./analytics/reports";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { History, Plus, Boxes } from "lucide-react";
@@ -68,10 +70,29 @@ export function Movements({ rows }: { rows: Movement[] }) {
     <Empty>Aún no hay movimientos de inventario.</Empty>
   );
 }
-function Move({ code, close }: { code: string; close: () => void }) {
+function Move({
+  code,
+  close,
+  initial,
+}: {
+  initial: string;
+  code: string;
+  close: () => void;
+}) {
   const key = useRef(crypto.randomUUID());
   const save = useSave(
-    (body: object) => request("/inventory/movements", body),
+    (body: {
+      kind: string;
+      code: string;
+      quantity: number;
+      reason: string;
+      key: string;
+    }) => {
+      const { kind, ...rest } = body;
+      return kind === "COUNT"
+        ? request("/inventory/counts", rest)
+        : request("/inventory/movements", body);
+    },
     () => {
       notify("Movimiento registrado");
       close();
@@ -87,7 +108,9 @@ function Move({ code, close }: { code: string; close: () => void }) {
           e.preventDefault();
           const data = Object.fromEntries(new FormData(e.currentTarget));
           save.mutate({
-            ...data,
+            code: String(data.code),
+            reason: String(data.reason),
+            kind: String(data.kind),
             quantity: Number(data.quantity),
             key: key.current,
           });
@@ -100,7 +123,8 @@ function Move({ code, close }: { code: string; close: () => void }) {
           </label>
           <label>
             Movimiento
-            <select name="kind">
+            <select name="kind" defaultValue={initial}>
+              <option value="COUNT">Conteo físico por diferencia</option>
               {Object.entries(kinds).map(([k, v]) => (
                 <option value={k} key={k}>
                   {v}
@@ -110,7 +134,7 @@ function Move({ code, close }: { code: string; close: () => void }) {
           </label>
           <label>
             Unidades físicas
-            <input name="quantity" type="number" min="1" required />
+            <input name="quantity" type="number" min="0" required />
           </label>
           <label>
             Motivo
@@ -125,6 +149,7 @@ function Move({ code, close }: { code: string; close: () => void }) {
 }
 export function Inventory({ history = false }: { history?: boolean }) {
   const [params, set] = useSearchParams();
+  const [initial, kind] = useState("INITIAL_STOCK");
   const [code, move] = useState<string | null>(null);
   const page = Number(params.get("page")) || 1;
   const filter = params.get("code") || "";
@@ -162,6 +187,33 @@ export function Inventory({ history = false }: { history?: boolean }) {
           Registrar movimiento
         </button>
       </Heading>
+      {!history && (
+        <div className="actions mb-4">
+          <Link className="btn" to="/inventory/import">
+            Importar inventario desde Excel
+          </Link>
+          <Template />
+          {Object.entries({
+            ADJUSTMENT_IN: "Registrar entrada",
+            ADJUSTMENT_OUT: "Registrar salida",
+            COUNT: "Realizar conteo físico",
+          }).map(([k, v]) => (
+            <button
+              key={k}
+              onClick={() => {
+                kind(k);
+                move(filter);
+              }}
+            >
+              {v}
+            </button>
+          ))}
+          <Link className="btn" to="/inventory/movements">
+            Consultar Kardex
+          </Link>
+          Exportar inventario <Export name="inventory" q={{}} />
+        </div>
+      )}
       <section className="panel">
         <form
           className="actions mb-5"
@@ -248,7 +300,16 @@ export function Inventory({ history = false }: { history?: boolean }) {
           set={(n) => set({ page: String(n), code: filter })}
         />
       </section>
-      {code !== null && <Move code={code} close={() => move(null)} />}
+      {code !== null && (
+        <Move
+          initial={initial}
+          code={code}
+          close={() => {
+            kind("INITIAL_STOCK");
+            move(null);
+          }}
+        />
+      )}
     </>
   );
 }

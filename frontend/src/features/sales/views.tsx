@@ -1,3 +1,4 @@
+import { brand } from "../../brand";
 import { useState, useRef } from "react";
 import {
   Link,
@@ -39,6 +40,9 @@ const payments = {
   PARTIAL: "Parcial",
 };
 type Sale = {
+  method?: string;
+  customer?: string;
+  cancel_reason?: string;
   id: string;
   document: string;
   doc_type: string;
@@ -61,6 +65,7 @@ type Sale = {
     refund: number;
   }[];
   returns: {
+    reason?: string;
     code: string;
     quantity: number;
     created: string;
@@ -70,6 +75,23 @@ type Sale = {
 const source = (s: string) => (s === "OPERATIONAL" ? "Operativa" : "Histórica");
 export function Sales() {
   const [params, set] = useSearchParams();
+  const download = useSave(
+    () =>
+      request<Blob>(
+        "/sales?export=true&" + params,
+        undefined,
+        "GET",
+        undefined,
+        true,
+      ),
+    (blob) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ventas.xlsx";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    },
+  );
   const { data, error } = useRead<Sale[]>("/sales?" + params);
   const page = Number(params.get("page") || 1);
   function change(k: string, v: string) {
@@ -85,6 +107,13 @@ export function Sales() {
         title="Ventas"
         sub="Registro interno de operaciones y reportes históricos."
       >
+        <button
+          disabled={download.isPending}
+          onClick={() => download.mutate(undefined)}
+        >
+          Exportar ventas
+        </button>
+        <ErrorBox error={download.error} />
         <Link className="btn" to="/sales/import">
           <FileUp />
           Importar reporte
@@ -211,6 +240,19 @@ export function NewSale() {
   const [q, set] = useState("");
   const [problem, show] = useState("");
   const [items, update] = useState<Entry[]>([]);
+  const [tax, setTax] = useState("");
+  const cents = (n: string) =>
+    /^\d{1,10}([.,]\d{1,2})?$/.test(n)
+      ? Number(
+          n.replace(",", ".").split(".")[0] +
+            (n.split(/[.,]/)[1] || "").padEnd(2, "0"),
+        )
+      : NaN;
+  const subtotal = items.reduce((n, i) => n + cents(i.price) * i.quantity, 0);
+  const discounts = items.reduce((n, i) => n + cents(i.discount), 0);
+  const total = subtotal - discounts + cents(tax);
+  const amount = (v: number) =>
+    Number.isSafeInteger(v) && v >= 0 ? pen(v) : "—";
   const { data, error } = useRead<Page>(
     "/products?page_size=6&q=" + encodeURIComponent(q),
   );
@@ -313,6 +355,32 @@ export function NewSale() {
         }}
       >
         <h2>Documento y cobro</h2>
+        <div className="invoice-grid">
+          <label>
+            Método de pago
+            <select name="method">
+              <option value="">Sin informar</option>
+              {[
+                "Efectivo",
+                "Yape",
+                "Plin",
+                "Tarjeta",
+                "Transferencia",
+                "Mixto",
+              ].map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Cliente opcional · alias
+            <input name="customer" maxLength={160} />
+          </label>
+        </div>
+        <p>
+          Subtotal {amount(subtotal)} · Descuento {amount(discounts)} · Total{" "}
+          {amount(total)}
+        </p>
         <p>
           Verifica los precios sin impuestos. Ingresa el impuesto total por
           separado. Deja vacío lo desconocido.
@@ -331,15 +399,20 @@ export function NewSale() {
               {v}
               <input
                 name={k}
+                onChange={(e) => {
+                  if (k === "tax") setTax(e.target.value);
+                }}
                 type={k === "issued" ? "date" : "text"}
                 defaultValue={
-                  k === "doc_type"
-                    ? "INTERNO"
-                    : k === "issued"
-                      ? new Intl.DateTimeFormat("sv-SE", {
-                          timeZone: "America/Lima",
-                        }).format(new Date())
-                      : ""
+                  k === "branch"
+                    ? brand.branch
+                    : k === "doc_type"
+                      ? "INTERNO"
+                      : k === "issued"
+                        ? new Intl.DateTimeFormat("sv-SE", {
+                            timeZone: "America/Lima",
+                          }).format(new Date())
+                        : ""
                 }
                 required={!["paid", "external_ref"].includes(k)}
               />
@@ -457,6 +530,7 @@ export function SaleDetail() {
           {payments[s.payment_status]}
         </h2>
         <p>
+          {s.method || "Método sin informar"} · {s.customer} {s.cancel_reason} ·
           Total original {pen(s.total)} · Cobrado {pen(s.paid)} · Saldo original{" "}
           {pen(s.balance)} · Revertido {pen(s.refunded)}
         </p>
@@ -496,7 +570,7 @@ export function SaleDetail() {
         )}
         {s.returns.map((r, i) => (
           <p key={i}>
-            {r.code} · {r.quantity} unidades ·{" "}
+            {r.created} · {r.reason} · {r.code} · {r.quantity} unidades ·{" "}
             {r.restock ? "Reintegradas" : "Sin reintegro físico"}
           </p>
         ))}
@@ -520,6 +594,7 @@ export function SaleDetail() {
                 action === "returns"
                   ? {
                       key: key.current,
+                      reason: fd.get("reason"),
                       items: s.items
                         .map((i) => ({
                           code: i.code,
@@ -528,10 +603,18 @@ export function SaleDetail() {
                         }))
                         .filter((i) => i.quantity > 0),
                     }
-                  : {},
+                  : action === "cancel"
+                    ? { reason: fd.get("reason") }
+                    : {},
               );
             }}
           >
+            {action !== "confirm" && (
+              <label>
+                Motivo
+                <input required name="reason" maxLength={160} />
+              </label>
+            )}
             {action === "returns" ? (
               s.items
                 .filter((i) => i.returned < i.quantity)

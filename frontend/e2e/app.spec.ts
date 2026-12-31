@@ -28,7 +28,7 @@ test("Catálogo, impresión, inventario y navegación móvil", async ({ page }) 
   await expect(page.getByRole("button", { name: "Desactivar" })).toBeVisible();
   await page.getByText("Volver al catálogo").click();
   await page.getByLabel("Elegir 00007654").check();
-  await page.getByText("Etiquetas (1)").click();
+  await page.getByText("Generar etiquetas (1)").click();
   await expect(page.getByAltText("Vista previa 00007654")).toBeVisible();
   await page.getByLabel("Copias 00007654").fill("2");
   for (const name of [

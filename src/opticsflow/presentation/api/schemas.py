@@ -55,6 +55,7 @@ class ProductResponse(BaseModel):
     precio: str
     copias: int
     active: bool
+    deleted: bool = False
     print_warning: str = ""
 
 
@@ -63,7 +64,7 @@ class CatalogQuery(BaseModel):
     q: str = Field(default="", max_length=160)
     marca: str = Field(default="", max_length=160)
     categoria: str = Field(default="", max_length=160)
-    status: Literal["active", "inactive", "all"] = "active"
+    status: Literal["active", "inactive", "deleted", "all"] = "active"
     sort: Literal["codigo", "marca", "modelo", "categoria", "precio"] = "codigo"
     order: Literal["asc", "desc"] = "asc"
     page: int = Field(default=1, ge=1, le=1000000)
@@ -77,8 +78,13 @@ class PaginationMetadata(BaseModel):
     pages: int
 
 
+class ProductSummary(ProductResponse):
+    stock: int
+    cost: int | None
+
+
 class ProductListResponse(BaseModel):
-    items: list[ProductResponse]
+    items: list[ProductSummary]
     pagination: PaginationMetadata
 
 

@@ -908,3 +908,88 @@ main nav a.active {
     grid-column: 1/-1;
   }
 }
+.row-tools {
+  position: sticky;
+  right: 0;
+  background: white;
+  box-shadow: -3px 0 6px #191d4309;
+}
+.row-tools div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.row-tools :is(button, a) {
+  padding: 5px;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+}
+.row-tools a:hover {
+  color: var(--brand);
+}
+@media (max-width: 700px) {
+  .row-tools {
+    position: static;
+  }
+}
+.badge.priority-Alta {
+  color: #991b1b;
+  background: #fee2e2;
+}
+.badge.priority-Media {
+  color: #9a3412;
+  background: #ffedd5;
+}
+.badge.priority-Baja {
+  color: #166534;
+  background: #dcfce7;
+}
+.badge.priority-Lenta {
+  color: #1e40af;
+  background: #dbeafe;
+}
+.badge.priority-Revisar {
+  color: #475569;
+  background: #e2e8f0;
+}
+dialog:has(.removal) {
+  width: min(620px, 94vw);
+  max-width: 94vw;
+}
+.removal {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.removal-list {
+  max-height: 30vh;
+  overflow: auto;
+}
+.removal-list > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.65rem;
+  border-bottom: 1px solid #dedfea;
+  gap: 1rem;
+}
+.removal-list > div > div:last-child {
+  text-align: right;
+}
+.removal input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+}
+button.danger {
+  background: #b42336;
+  color: white;
+  border-color: #b42336;
+}
+button.danger:hover {
+  background: #901b2a;
+}
+.row-tools a[title="Editar"] {
+  background: #e8eeff;
+  color: #273ba5;
+  border-radius: 7px;
+}

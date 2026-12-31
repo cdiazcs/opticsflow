@@ -57,6 +57,7 @@ test("Venta operativa, devolución, informe histórico y análisis", async ({
   expect(await stock()).toBe(7);
   await page.getByText("Registrar devolución").click();
   await page.getByLabel("Unidades de " + code).fill("1");
+  await page.getByLabel("Motivo").fill("Cambio de variante");
   await page.getByLabel("Aptas para reventa").check();
   await page.getByText("Confirmar operación").click();
   await expect(page.getByText(/Reintegradas/)).toBeVisible();
@@ -68,13 +69,11 @@ test("Venta operativa, devolución, informe histórico y análisis", async ({
     ";Centro;PEN;" +
     code +
     ";2;100;0;52;200";
-  await page
-    .getByLabel("Reporte de ventas")
-    .setInputFiles({
-      name: "demo.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from(csv),
-    });
+  await page.getByLabel("Reporte de ventas").setInputFiles({
+    name: "demo.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv),
+  });
   await page.getByRole("button", { name: "CSV", exact: true }).click();
   await page.getByText("Validar reporte").click();
   await page.getByText("Confirmar importación").click();

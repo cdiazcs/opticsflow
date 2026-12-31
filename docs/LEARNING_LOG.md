@@ -90,3 +90,25 @@ La calibración transforma milímetros en puntos de impresora y protege los már
 Validación local con datos sintéticos: 61 pruebas clásicas, 33 REST, 9 de persistencia, 29 en PostgreSQL temporal, 9 Vitest y 6 recorridos Chromium. Total de 147 pruebas satisfactorias. TypeScript, ESLint y compilación de Vite completados. La compilación avisa de un bloque superior a 500 kB.
 
 [Vista de escritorio](screenshots/fml-labels.png) · [Vista móvil](screenshots/fml-mobile.png)
+
+## Fases 5.6 a 5.8 y ampliación del día 6 · 0.7.0
+
+Se amplió el monolito existente. Una baja ya no puede ocultar existencias. El contrato anterior permitía archivar dos unidades. Ahora la prueba exige 409 y verifica la conservación del saldo antes de regularizarlo. La eliminación permanente exige ausencia de referencias. El motivo pasó a ser obligatorio para devoluciones y anulaciones.
+
+La apertura por lote y el conteo físico tienen identidades distintas. Al repetir una apertura de 100 unidades se conservan 100. La compra de 20 lleva a 120. Imprimir etiquetas conserva 120. Una venta de cinco y su reintento dejan 115. Una devolución de dos deja 117. Anular otra operación independiente conserva el saldo final de 117. Se verificaron seis movimientos y tres unidades netas en SQLite y PostgreSQL. La transferencia de ese historial a un esquema temporal preservó los saldos y sus referencias.
+
+Para estimar reposición por surtido se agrupan variantes, se comprueba la disponibilidad y se evita asignar un costo ficticio al grupo. En la interfaz se puede armar un borrador por variantes y revisar sus importes antes de guardarlo. Un stock sin ventas con cobertura verificada se clasifica distinto de un producto sin datos fiables.
+
+Validación de cierre con datos sintéticos. Pasaron 158 pruebas en la ejecución integral (61 históricas, 37 REST y dominio, 9 de persistencia, 35 PostgreSQL, 9 Vitest y 7 Chromium). Se añadieron y ejecutaron aparte dos pruebas unitarias de surtido y disponibilidad. Total de 160 casos satisfactorios. TypeScript, lint, compilación y configuración de Compose pasaron. Persiste el aviso de tamaño de JavaScript. El servidor temporal se cerró. pg_dump y pg_restore recuperaron 100 unidades en otra base aislada. La prueba no utilizó Docker y el daemon no fue accesible.
+
+Se encontraron únicamente los libros de ejemplo. Falta comparar las hojas, campos, identificadores, períodos y saldos con copias privadas antes de cualquier uso operativo. La integración continua remota y el despliegue persistente no se ejecutaron.
+
+## Fase correctiva previa al día 7 · catálogo y etiquetas
+
+- Separé archivo, baja lógica y borrado definitivo. Una ficha con historial mantiene las referencias y el código. Una salida compensatoria lleva el saldo a cero sin reescribir el Kardex. Restaurar recupera la ficha sin reponer stock.
+- La propuesta de baja es una lectura. La confirmación revalida el lote bajo bloqueo en orden de código. Una clave de idempotencia permite repetir la solicitud sin duplicar el ajuste. Una prueba fuerza un fallo después de la salida y verifica el rollback.
+- El historial de apertura identifica las altas nuevas y detecta movimientos posteriores. El Excel de Productos registra las nuevas altas desde esta revisión. No se deduce la autoría de fichas de archivos antiguos sin metadatos.
+- FML Original reutiliza la geometría v1 con encabezado parametrizado. Las pruebas comparan SVG, PDF y ZPL, incluidos desplazamientos y ceros iniciales. Pendiente verificar físicamente la SEWOO LK-B24 y el lector.
+- Validación aislada con 174 pruebas satisfactorias (62 base, 45 REST, 9 persistencia, 41 PostgreSQL, 9 Vitest y 8 Chromium). TypeScript, ESLint y build correctos. Vite advierte sobre tamaño de paquetes.
+
+Evidencias con datos sintéticos en [catálogo](screenshots/delete-table.png), [baja](screenshots/delete-single.png), [selección](screenshots/delete-bulk.png), [etiqueta](screenshots/fml-labels.png) y [comparación](screenshots/comparison.png).

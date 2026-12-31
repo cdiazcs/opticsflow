@@ -1,6 +1,11 @@
 """Casos de uso del catálogo que admite desactivación y restauración."""
-from ..domain.exceptions import (DuplicateProductError, ProductNotFoundError,
-                                 ProductStateError, VariantConflictError)
+
+from ..domain.exceptions import (
+    DuplicateProductError,
+    ProductNotFoundError,
+    ProductStateError,
+    VariantConflictError,
+)
 from ..domain.identity import clave_variante
 from ..domain.products import Product, validar, validar_codigo
 from .ports import ManagedRepository, ProductRepository
@@ -37,10 +42,24 @@ def guardar_ficha(repo: ManagedRepository, datos: dict, code: str | None = None)
 
 
 def cambiar_estado(repo: ManagedRepository, code: str, active: bool) -> Product:
+    return manage(repo, [code], "restore" if active else "archive")[0]
+
+
+def manage(repo: ManagedRepository, codes: list[str], action: str):
+    results = []
     with repo.transaction():
-        row = obtener(repo, code)
-        if bool(row["active"]) == active:
-            raise ProductStateError()
-        # Los dos índices únicos siguen reservados durante la baja.
-        repo.set_active(code, active)
-        return obtener(repo, code)
+        for code in sorted(set(codes)):
+            row = obtener(repo, code)
+            if action != "restore" and (repo.movement(code) or {}).get("balance"):
+                raise ProductStateError("Regulariza el stock antes de archivar o eliminar.")
+            if action == "purge":
+                repo.purge(code)
+                continue
+            active = action == "restore"
+            if bool(row["active"]) == active:
+                raise ProductStateError()
+            if active:
+                repo.unmark(code)
+            repo.set_active(code, active)
+            results.append(obtener(repo, code))
+    return results

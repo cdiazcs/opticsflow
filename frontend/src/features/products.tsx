@@ -1,3 +1,4 @@
+import { Removal } from "./removal";
 import { useState } from "react";
 import {
   Link,
@@ -9,6 +10,11 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  Archive,
+  ArchiveRestore,
+  Eye,
+  History,
+  Trash2,
   Plus,
   FileUp,
   Tags,
@@ -45,12 +51,86 @@ export function ProductTable({
   copies,
   select,
   printing = false,
+  clear,
 }: {
   copies: Copies;
   select: (p: Product) => void;
   printing?: boolean;
+  clear?: () => void;
 }) {
   const [params, set] = useSearchParams();
+  const extras = ["Color", "Talla", "Costo", "Stock"];
+  const [columns, configure] = useState<string[]>(
+    () =>
+      JSON.parse(localStorage.getItem("productColumns") || "null") || extras,
+  );
+  const [removing, remove] = useState<string[]>();
+  const [operation, confirm] = useState<{ action: string; codes: string[] }>();
+  const save = useSave(
+    (payload: NonNullable<typeof operation>) =>
+      request("/products/manage", payload),
+    () => {
+      confirm(undefined);
+      clear?.();
+      notify("Catálogo actualizado");
+    },
+  );
+  const labels: Record<string, string> = {
+    archive: "Archivar",
+    restore: "Restaurar",
+  };
+  function actions(p: Product) {
+    const url = "/products/" + p.codigo;
+    const action = p.active ? "archive" : "restore";
+    const State = p.active ? Archive : ArchiveRestore;
+    return (
+      <td className="row-tools">
+        <div>
+          <Link to={url} title="Ver detalles">
+            <Eye />
+          </Link>
+          {p.active && (
+            <Link to={url + "/edit"} title="Editar">
+              <Pencil />
+            </Link>
+          )}
+          <Link to={"/products/new?from=" + p.codigo} title="Duplicar variante">
+            <Copy />
+          </Link>
+          {p.active && (
+            <Link
+              to="/labels"
+              state={{ copies: { [p.codigo]: 1 } }}
+              title="Imprimir etiqueta"
+            >
+              <Tags />
+            </Link>
+          )}
+          <Link
+            to={"/inventory/movements?code=" + p.codigo}
+            title="Ver historial"
+          >
+            <History />
+          </Link>
+          <button
+            title={labels[action]}
+            disabled={p.active && !!p.stock}
+            onClick={() => confirm({ action, codes: [p.codigo] })}
+          >
+            <State />
+          </button>
+          <button
+            className="danger"
+            title="Eliminar producto"
+            disabled={p.deleted}
+            onClick={() => remove([p.codigo])}
+          >
+            <Trash2 />
+          </button>
+        </div>
+      </td>
+    );
+  }
   const page = Number(params.get("page")) || 1;
   const change = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -59,16 +139,97 @@ export function ProductTable({
     set(next, { replace: true });
   };
   const query = new URLSearchParams(params);
-  query.set("status", printing ? "active" : params.get("status") || "all");
+  query.set("status", printing ? "active" : params.get("status") || "active");
   query.set("page_size", "12");
   const { data, error } = useRead<Page>("/products?" + query);
   return (
     <section className="panel">
+      {!printing && (
+        <div className="actions mb-4">
+          <details>
+            <summary>Columnas</summary>
+            {extras.map((k) => (
+              <label className="mr-3" key={k}>
+                <input
+                  type="checkbox"
+                  checked={columns.includes(k)}
+                  onChange={() => {
+                    const next = columns.includes(k)
+                      ? columns.filter((x) => x !== k)
+                      : [...columns, k];
+                    configure(next);
+                    localStorage.setItem(
+                      "productColumns",
+                      JSON.stringify(next),
+                    );
+                  }}
+                />
+                {k}
+              </label>
+            ))}
+          </details>
+          {Object.keys(copies).length > 0 &&
+            ["archive", "restore"].map((action) => (
+              <button
+                key={action}
+                onClick={() => confirm({ action, codes: Object.keys(copies) })}
+              >
+                {labels[action]} selección
+              </button>
+            ))}
+          {Object.keys(copies).length > 0 &&
+            query.get("status") !== "deleted" && (
+              <button
+                className="danger"
+                onClick={() => remove(Object.keys(copies))}
+              >
+                Eliminar selección
+              </button>
+            )}
+        </div>
+      )}
+      {removing && (
+        <Removal
+          codes={removing}
+          close={() => remove(undefined)}
+          done={() => {
+            remove(undefined);
+            clear?.();
+            notify("Eliminación completada");
+          }}
+        />
+      )}
+      {operation && (
+        <Modal
+          title={labels[operation.action]}
+          close={() => confirm(undefined)}
+        >
+          <p>{operation.codes.join(", ")}</p>
+          <p>La operación se aplica a toda la selección o a ninguna ficha.</p>
+          <ErrorBox error={save.error} />
+          <button
+            disabled={save.isPending}
+            onClick={() => save.mutate(operation)}
+          >
+            Confirmar
+          </button>
+        </Modal>
+      )}
       <div className="actions filters">
         <label className="search">
           <Search />
           <input
             aria-label="Buscar productos"
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                /^\d{8}$/.test(e.currentTarget.value.trim())
+              ) {
+                e.preventDefault();
+                change("q", e.currentTarget.value.trim());
+                e.currentTarget.select();
+              }
+            }}
             placeholder="Código, marca o modelo"
             value={params.get("q") || ""}
             onChange={(e) => change("q", e.target.value)}
@@ -88,11 +249,15 @@ export function ProductTable({
             <select
               aria-label="Estado"
               value={query.get("status")!}
-              onChange={(e) => change("status", e.target.value)}
+              onChange={(e) => {
+                clear?.();
+                change("status", e.target.value);
+              }}
             >
               <option value="all">Todos los estados</option>
               <option value="active">Activos</option>
-              <option value="inactive">Desactivados</option>
+              <option value="inactive">Archivados</option>
+              <option value="deleted">Eliminados</option>
             </select>
           </>
         )}
@@ -149,8 +314,14 @@ export function ProductTable({
                       </button>
                     </th>
                   ))}
+                  {!printing && columns.map((k) => <th key={k}>{k}</th>)}
                   <th>Impresión</th>
-                  {!printing && <th>Estado</th>}
+                  {!printing && (
+                    <>
+                      <th>Estado</th>
+                      <th className="row-tools">Acciones</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -160,7 +331,7 @@ export function ProductTable({
                       <input
                         type="checkbox"
                         aria-label={"Elegir " + p.codigo}
-                        disabled={!p.active}
+                        disabled={printing && !p.active}
                         checked={p.codigo in copies}
                         onChange={() => select(p)}
                       />
@@ -183,6 +354,20 @@ export function ProductTable({
                         <td className="whitespace-nowrap">{money(p.precio)}</td>
                       </>
                     )}
+                    {!printing &&
+                      columns.map((k) => (
+                        <td key={k}>
+                          {k === "Costo"
+                            ? p.cost == null
+                              ? "—"
+                              : money(String(p.cost / 100))
+                            : k === "Stock"
+                              ? p.stock
+                              : k === "Color"
+                                ? p.color
+                                : p.talla}
+                        </td>
+                      ))}
                     <td>
                       {p.print_warning ? (
                         <span className="warn" title={p.print_warning}>
@@ -199,10 +384,15 @@ export function ProductTable({
                     {!printing && (
                       <td>
                         <span className={p.active ? "badge" : "badge off"}>
-                          {p.active ? "Activo" : "Desactivado"}
+                          {p.deleted
+                            ? "Eliminado"
+                            : p.active
+                              ? "Activo"
+                              : "Archivado"}
                         </span>
                       </td>
                     )}
+                    {!printing && actions(p)}
                   </tr>
                 ))}
               </tbody>
@@ -242,7 +432,7 @@ export function Catalog() {
         {count > 0 && (
           <Link className="btn" state={{ copies }} to="/labels">
             <Tags />
-            Etiquetas ({count})
+            Generar etiquetas ({count})
           </Link>
         )}
         <Link className="btn" to="/products/import">
@@ -254,7 +444,11 @@ export function Catalog() {
           Registrar montura
         </Link>
       </Heading>
-      <ProductTable copies={copies} select={(p) => set(toggle(copies, p))} />
+      <ProductTable
+        clear={() => set({})}
+        copies={copies}
+        select={(p) => set(toggle(copies, p))}
+      />
     </>
   );
 }
@@ -282,7 +476,10 @@ export function Detail() {
       <Heading
         title={p.marca + " " + p.modelo}
         sub={
-          "Código " + p.codigo + " · " + (p.active ? "Activo" : "Desactivado")
+          "Código " +
+          p.codigo +
+          " · " +
+          (p.deleted ? "Eliminado" : p.active ? "Activo" : "Archivado")
         }
       >
         <Link className="btn" to={"/products/new?from=" + code}>

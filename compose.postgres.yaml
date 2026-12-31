@@ -19,6 +19,7 @@ services:
   api:
     environment:
       OPTICSFLOW_DB_BACKEND: postgresql
+      OPTICSFLOW_ENV: ${OPTICSFLOW_ENV:-development}
       OPTICSFLOW_PG_HOST: postgres
       OPTICSFLOW_PG_USER: ${OPTICSFLOW_PG_USER:-optics_app}
       OPTICSFLOW_PG_PASSWORD: ${OPTICSFLOW_PG_PASSWORD:?Set OPTICSFLOW_PG_PASSWORD}

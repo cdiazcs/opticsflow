@@ -20,7 +20,39 @@ def report(repo, name, q, export=False):
         result.update(warnings=stats["warnings"], summary=stats)
         if name in ("summary", "data-quality", "sales"):
             if name == "summary":
+                from decimal import Decimal
+
                 inventory = facts(repo, q)
+                result["methods"] = repo.payment_mix(q)
+                filtered = any(
+                    q.get(k) for k in ("branch", "code", "brand", "category", "model", "source")
+                )
+                purchases = None if filtered else repo.period_purchases(q)
+                stats["purchases"] = (
+                    None if purchases is None else int(Decimal(str(purchases)) * 100)
+                )
+                if filtered:
+                    result["warnings"].append(
+                        "Compras sin atribución comparable a los filtros. Stock global actual."
+                    )
+                if any(r["stock"] is None for r in inventory):
+                    result["warnings"].append(
+                        "Hay fichas sin saldo verificado. Los totales globales incompletos se omiten."
+                    )
+                costs = [
+                    r["estimated_value"] for r in inventory if r["estimated_value"] is not None
+                ]
+                result["slow"] = [
+                    dict(label=r["code"], days=r["days_since_sale"])
+                    for r in sorted(
+                        (
+                            r
+                            for r in inventory
+                            if r["days_since_sale"] is not None and (r["stock"] or 0) > 0
+                        ),
+                        key=lambda r: -r["days_since_sale"],
+                    )[:10]
+                ]
                 known = [i for i in inventory if i["stock"] is not None]
                 candidates = [recommend(i, q) for i in known]
 
@@ -32,6 +64,11 @@ def report(repo, name, q, export=False):
                     )
 
                 result["inventory"] = dict(
+                    known_value=sum(costs) if costs else None,
+                    cost_coverage=len(costs),
+                    idle=sum(
+                        (r["stock"] or 0) > 0 and (r["days_idle"] or 0) >= 90 for r in inventory
+                    ),
                     available=complete("stock"),
                     potential=complete("potential"),
                     estimated_value=complete("estimated_value"),

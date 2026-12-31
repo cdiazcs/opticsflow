@@ -51,7 +51,9 @@ class SalesCases:
         for _ in range(2):
             await self.request("POST", path + "/confirm")
             self.assertEqual(await self.stock(), 7)
-        body = dict(key=str(uuid4()), items=[dict(code=CODE, quantity=1, restock=True)])
+        body = dict(
+            reason="Cambio", key=str(uuid4()), items=[dict(code=CODE, quantity=1, restock=True)]
+        )
         for _ in range(2):
             await self.request("POST", path + "/returns", json=body)
         self.assertEqual(await self.stock(), 8)
@@ -100,6 +102,16 @@ class SalesCases:
             ]
         )
 
+    async def test_last_unit_race(self):
+        await self.seed(1)
+        paths = [
+            await self.draft(dict(SALE, document=f"UNIT-{i}", items=[dict(ROW, quantity=1)]))
+            for i in (1, 2)
+        ]
+        replies = await asyncio.gather(*(self.client.post(p + "/confirm") for p in paths))
+        self.assertEqual(sorted(r.status_code for r in replies), [200, 409])
+        self.assertEqual(await self.stock(), 0)
+
     async def test_concurrent_sales_and_rollback(self):
         await self.seed(4)
         a, b = await self.draft(), await self.draft(dict(SALE, document="D-2"))
@@ -108,7 +120,7 @@ class SalesCases:
         self.assertEqual(await self.stock(), 1)
         winner = (a, b)[responses[0].status_code != 200]
         for _ in range(2):
-            await self.request("POST", winner + "/cancel")
+            await self.request("POST", winner + "/cancel", json=dict(reason="Error"))
         self.assertEqual(await self.stock(), 4)
         await self.request("POST", contract.BASE, 201, json=contract.Q)
         path = await self.draft(dict(SALE, document="D-3", items=[ROW, dict(ROW, code=SECOND)]))
@@ -125,9 +137,13 @@ class SalesCases:
                 "POST",
                 path + "/returns",
                 status,
-                json=dict(key=str(uuid4()), items=[dict(code=CODE, quantity=n, restock=False)]),
+                json=dict(
+                    reason="Cambio",
+                    key=str(uuid4()),
+                    items=[dict(code=CODE, quantity=n, restock=False)],
+                ),
             )
-        await self.request("POST", path + "/cancel", 409)
+        await self.request("POST", path + "/cancel", 409, json=dict(reason="Error"))
         self.assertEqual(await self.stock(), 7)
         detail = (await self.request("GET", path)).json()
         self.assertEqual((detail["refunded"], detail["status"]), (3002, "RETURNED"))
@@ -237,3 +253,24 @@ class Metrics(unittest.TestCase):
         self.assertEqual(data["header"], 2)
         self.assertEqual(data["rows"][0]["issued"], "2026-02-01")
         self.assertEqual(data["rows"][0]["quantity"], "2")
+
+class AssortmentTest(unittest.TestCase):
+    def test_group_by_model_requires_continuous_availability(self):
+        from src.opticsflow.application.analytics.replenishment import grouped
+
+        item = dict(model="DEMO", stock=1, stockout=False, new=False,
+                    selling_days=2, units=3, u30=3, u60=4, u90=6)
+        plan = dict(window=30, lead=5, review=10, safety=1, pending=0, pack=1, verified=True)
+        group = grouped([item, item], "model")[0]
+        self.assertEqual((group["stock"], group["units"]), (2, 6))
+        result = recommend(group, plan)
+        self.assertEqual((result["target"], result["suggested"]), (4, 2))
+        self.assertIsNone(result["investment"])
+        censored = grouped([item, dict(item, stockout=True)], "model")[0]
+        self.assertIsNone(recommend(censored, plan)["suggested"])
+
+    def test_no_demand_requires_verified_window(self):
+        row = dict(stock=3, units=0, stockout=False, new=False, selling_days=0, unit_cost=None)
+        plan = dict(window=30, lead=5, review=10, safety=1, pending=0, pack=1, verified=False)
+        self.assertEqual(recommend(row, plan)["priority"], "Revisar")
+        self.assertEqual(recommend(row, dict(plan,verified=True))["priority"], "Lenta")

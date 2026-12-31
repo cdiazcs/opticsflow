@@ -1,4 +1,5 @@
 """Cada caso crea y elimina únicamente un esquema aleatorio en una base *_test."""
+
 import os
 import tempfile
 import unittest
@@ -82,7 +83,7 @@ class Storage(Disposable, unittest.TestCase):
             gate = Barrier(2, timeout=10)
 
             def write(n):
-                code = "00000001" if same_code else f"{n+2:08}"
+                code = "00000001" if same_code else f"{n + 2:08}"
                 item = validar(P | {"codigo": code, "modelo": "A" if same_code else "B"})
                 try:
                     with self.pool.repository() as repo, repo.transaction():
@@ -96,8 +97,10 @@ class Storage(Disposable, unittest.TestCase):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(write, (0, 1)))
             self.assertNotEqual(results[0][0], results[1][0])
-            self.assertCountEqual([x[1] for x in results],
-                                  ["ok", DuplicateProductError if same_code else VariantConflictError])
+            self.assertCountEqual(
+                [x[1] for x in results],
+                ["ok", DuplicateProductError if same_code else VariantConflictError],
+            )
 
     def test_concurrent_partial_updates(self):
         with self.pool.repository() as repo:
@@ -141,7 +144,9 @@ class Storage(Disposable, unittest.TestCase):
                 self.assertIsNone(repo.get(Q["codigo"]))
 
 
-class PostgresRest(SalesCases, PurchaseCases, InventoryCases, Disposable, unittest.IsolatedAsyncioTestCase):
+class PostgresRest(
+    SalesCases, PurchaseCases, InventoryCases, Disposable, unittest.IsolatedAsyncioTestCase
+):
     # El mismo contrato HTTP que SQLite, incluyendo los archivos de referencia.
     request = contract.Rest.request
     test_crud = contract.Rest.test_crud_and_reserved_keys
@@ -155,12 +160,19 @@ class PostgresRest(SalesCases, PurchaseCases, InventoryCases, Disposable, unitte
     test_bad_files = contract.Rest.test_xls_and_bad_files
 
     async def asyncSetUp(self):
-        self.app = create_app(backend="postgresql", token="demo",
-                              database_url=self.url.render_as_string(hide_password=False))
+        self.app = create_app(
+            backend="postgresql",
+            token="demo",
+            database_url=self.url.render_as_string(hide_password=False),
+        )
         await self.enterAsyncContext(self.app.router.lifespan_context(self.app))
-        self.client = await self.enterAsyncContext(httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1",
-            headers={"X-FML": "demo"}))
+        self.client = await self.enterAsyncContext(
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=self.app),
+                base_url="http://127.0.0.1",
+                headers={"X-FML": "demo"},
+            )
+        )
 
     async def test_readiness(self):
         for path in ("/health/ready", "/docs", "/redoc", "/openapi.json"):
@@ -168,3 +180,53 @@ class PostgresRest(SalesCases, PurchaseCases, InventoryCases, Disposable, unitte
         self.migration(command.downgrade, "base")
         await self.request("GET", "/health/ready", 503)
         await self.request("GET", "/health/live")
+
+
+class TransferCheck(Disposable, unittest.TestCase):
+    def test_transfer(self):
+        from src.opticsflow.tools.transfer import transfer
+        from src.opticsflow.application.inventory import record
+        from src.opticsflow.domain.inventory import Kind
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "test.sqlite"
+            initialize(source)
+            with connect(source) as repo:
+                guardar_ficha(repo, P)
+                record(repo, P["codigo"], Kind.INITIAL_STOCK, 100, "Demo", str(uuid4()))
+            for apply in (False, True):
+                self.assertEqual(transfer(source, self.pool.engine, apply)["movimientos"], 1)
+            with self.assertRaises(ValueError):
+                transfer(source, self.pool.engine, True)
+
+
+class TransferFlow(Disposable, unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = contract.Rest.asyncSetUp
+    request = contract.Rest.request
+    fixture = PurchaseCases.fixture
+    order = PurchaseCases.order
+    stock = PurchaseCases.stock
+
+    async def test_transfer_commercial_history(self):
+        from src.opticsflow.tools.transfer import transfer
+
+        await PurchaseCases.test_integrated_flow(self)
+        report = transfer(self.path, self.pool.engine, apply=True)
+        self.assertEqual(report["movimientos"], 6)
+        for name in (
+            "stock_batches",
+            "stock_lines",
+            "suppliers",
+            "purchases",
+            "purchase_items",
+            "purchase_allocations",
+            "sales",
+            "sale_items",
+            "sale_notes",
+            "sale_returns",
+            "sale_return_items",
+            "return_reasons",
+        ):
+            self.assertGreater(report[name], 0, name)
+        with self.pool.repository() as repo:
+            self.assertEqual(repo.movement(P["codigo"])["balance"], 117)

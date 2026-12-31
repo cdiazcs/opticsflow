@@ -37,6 +37,11 @@ def save(repo: ManagedRepository, data, uid=None):
             codes = [s["code"] for s in item["allocations"]]
             if len(codes) != len(set(codes)):
                 raise InvoiceError("Agrupa la cantidad por variante dentro de la línea.")
+        # Sincronizar las referencias de borradores con las bajas de fichas existentes.
+        for code in sorted({s["code"] for item in data["items"] for s in item["allocations"]}):
+            row = repo.get(code)
+            if row and not row["active"]:
+                raise PurchaseConflict("Restaura la ficha antes de comprar.")
         return repo.save_purchase(data, serial, status, count, uid)
 
 

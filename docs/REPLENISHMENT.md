@@ -19,3 +19,21 @@ Los pedidos en tránsito se introducen manualmente para un único código. La se
 No se sugieren cantidades con saldo desconocido, quiebres, historial corto, cobertura sin verificar, demanda nula o ventas concentradas en un día. Un quiebre censura la demanda, porque sin mercadería no se observa cuántos clientes habrían comprado. No se estiman ventas perdidas. Con pocos días de venta revisa manualmente la intermitencia. Solo se consideran variantes activas. Desactiva las discontinuadas.
 
 Los grupos suman saldos y unidades. Como mínimo de días distintos se toma el máximo observado en una variante del grupo. Es conservador y puede subestimar días distintos. La falta de historial de una variante bloquea la sugerencia conjunta. La agrupación por proveedor y material usa la última compra confirmada. Sin composición de compra conocida no se calcula inversión del grupo.
+
+## Surtido y compra asistida
+
+La vista permite agrupación adicional por modelo. Rojo significa urgente, naranja próxima reposición, verde posición suficiente, azul demanda nula observada con disponibilidad verificada y gris información insuficiente. El presupuesto se calcula con cantidades editadas. Si falta el costo de alguna línea seleccionada no se informa un total completo.
+
+En modo variante, elige cantidades positivas y pulsa Crear borrador de compra. Se abre el editor con líneas y asignaciones propuestas. El borrador está en memoria hasta Guardar borrador. Revisa proveedor, documento, precio, base e impuestos. Los grupos no determinan una composición de compra. Los pedidos en tránsito son un dato manual y deben excluir lo recibido. Los borradores no se suman como pedidos pendientes.
+
+```mermaid
+flowchart TD
+ Ventana --> Disponibilidad
+ Disponibilidad -->|Incompleta| Revisar
+ Disponibilidad -->|Verificada| Frecuencia
+ Frecuencia -->|Insuficiente| Revisar
+ Frecuencia -->|Suficiente| Demanda
+ Demanda --> Objetivo --> Descontar[Restar stock y pendientes]
+ Descontar --> Redondear --> Sugerir
+ Sugerir --> Seleccion --> Borrador
+```

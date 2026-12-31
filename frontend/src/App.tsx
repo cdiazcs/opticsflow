@@ -1,3 +1,5 @@
+import { useRead } from "./api";
+import { Opening } from "./features/opening";
 import { brand } from "./brand";
 import { Analytics } from "./features/analytics/reports";
 import { StockReport } from "./features/analytics/stock";
@@ -65,6 +67,28 @@ const groups: [string, [string, string, LucideIcon][]][] = [
   ],
   ["Sistema", [["settings", "Configuración", Settings2]]],
 ];
+function SystemInfo() {
+  const { data, error } = useRead<{
+    engine: string;
+    connected: boolean;
+    version: string;
+    environment: string;
+    backup: string | null;
+  }>("/system");
+  if (!data)
+    return <p>{error ? "Sistema no disponible" : "Consultando sistema…"}</p>;
+  return (
+    <section className="panel mb-5">
+      <h2>Sistema · OpticsFlow {data.version}</h2>
+      <p>
+        {data.engine === "postgresql" ? "PostgreSQL" : "SQLite"} ·{" "}
+        {data.connected ? "Conectado" : "Sin conexión"} · {data.environment}
+      </p>
+      <p>Sucursal · {brand.branch}</p>
+      <p>Último respaldo · {data.backup || "Sin información verificable"}</p>
+    </section>
+  );
+}
 function Future({ module, title }: { module: string; title: string }) {
   return (
     <>
@@ -76,6 +100,7 @@ function Future({ module, title }: { module: string; title: string }) {
             : "Próximamente"
         }
       />
+      {module === "settings" && <SystemInfo />}
       <section className="panel">
         <h2>
           {module === "settings"
@@ -205,6 +230,7 @@ export function App() {
               <Route path="/products/:code" element={<Detail />} />
               <Route path="/products/:code/edit" element={<Editor edit />} />
               <Route path="/labels" element={<Labels />} />
+              <Route path="/inventory/import" element={<Opening />} />
               <Route path="/inventory" element={<Inventory />} />
               <Route
                 path="/inventory/movements"
