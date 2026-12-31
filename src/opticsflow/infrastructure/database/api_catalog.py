@@ -5,6 +5,8 @@ from pathlib import Path
 
 from ...application.ports import RepositoryError
 from ...domain.products import Product, clean
+from ..printing.renderer import aviso_impresion
+from .ledger import Ledger, initialize_ledger
 from .migrations import migrar
 from .sqlite_repository import SQLiteProductRepository
 
@@ -31,6 +33,7 @@ def initialize(path: Path) -> None:
     with closing(sqlite3.connect(path)) as db:
         db.row_factory = sqlite3.Row
         migrate_api(db)
+        initialize_ledger(db)
 
 
 @contextmanager
@@ -39,6 +42,7 @@ def connect(path: Path):
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True,
                                      check_same_thread=False)) as db:
+            db.execute("PRAGMA foreign_keys=ON")
             db.row_factory = sqlite3.Row
             if db.execute("PRAGMA user_version").fetchone()[0] != 2:
                 raise RepositoryError()
@@ -48,7 +52,17 @@ def connect(path: Path):
         raise RepositoryError() from exc
 
 
-class ApiCatalog(SQLiteProductRepository):
+class ApiCatalog(SQLiteProductRepository, Ledger):
+    insertion_order = "rowid"
+
+    def _query(self, sql, **params):
+        return [dict(row) for row in self.db.execute(sql, params)]
+
+    def insert(self, producto, variante):
+        super().insert(producto, variante)
+        self.db.execute("UPDATE productos SET print_issue=? WHERE codigo=?",
+                        (bool(aviso_impresion(producto)), producto["codigo"]))
+
     @contextmanager
     def snapshot(self):
         with self.db:
@@ -58,8 +72,8 @@ class ApiCatalog(SQLiteProductRepository):
     def update(self, producto: Product, variante: str) -> None:
         self.db.execute("""UPDATE productos SET
             categoria=:categoria, marca=:marca, modelo=:modelo, color=:color,
-            talla=:talla, precio=:precio, copias=:copias, variante=:variante
-            WHERE codigo=:codigo""", dict(producto, variante=variante))
+            talla=:talla, precio=:precio, copias=:copias, variante=:variante, print_issue=:issue
+            WHERE codigo=:codigo""", dict(producto, variante=variante, issue=bool(aviso_impresion(producto))))
 
     def set_active(self, codigo: str, active: bool) -> None:
         self.db.execute("UPDATE productos SET active=? WHERE codigo=?", (active, codigo))
@@ -88,9 +102,10 @@ class ApiCatalog(SQLiteProductRepository):
         return [dict(row) for row in rows], total
 
     def ready(self):
-        # connect ya verificó el archivo y user_version.
+        self.db.execute("SELECT balance FROM movimientos LIMIT 0")
+        self.db.execute("SELECT status FROM purchases LIMIT 0")
         self.db.execute("""SELECT codigo,categoria,marca,modelo,color,talla,precio,
-                           copias,variante,active FROM productos LIMIT 0""")
+                           copias,variante,active,print_issue FROM productos LIMIT 0""")
 
     def candidates(self, codes, keys):
         result = {}

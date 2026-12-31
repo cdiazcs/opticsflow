@@ -1,6 +1,8 @@
 # Catálogo PostgreSQL 16
 
-Una sola entidad comercial. La tabla técnica alembic_version registra el esquema. No hay relaciones comerciales adicionales.
+Desde 0.5.0 la revisión PostgreSQL 0002 agrega movimientos e indicador de impresión. Consulta [inventario](INVENTORY.md). Las mediciones siguientes corresponden al catálogo de la revisión 0001.
+
+La revisión 0001 definía únicamente productos. La tabla técnica alembic_version registra la revisión aplicada. En 0002 cada variante puede tener múltiples movimientos.
 
 ```mermaid
 erDiagram

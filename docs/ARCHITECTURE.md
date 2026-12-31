@@ -110,3 +110,41 @@ sequenceDiagram
 ```
 
 Una sesión por petición permite devolver la conexión al pool al salir del contexto. Cada proceso admite cinco conexiones estables y cinco adicionales. La espera del pool se limita a cinco segundos. El cierre de la aplicación libera el motor. Véase [ADR 004](decisions/004-postgresql-persistence.md).
+
+## Día 4 · Cliente web e inventario
+
+```mermaid
+flowchart LR
+  R[React Router] --> F[Módulos de interfaz]
+  F --> Q[TanStack Query]
+  Q --> C[Cliente HTTP]
+  C --> P[Proxy Vite o Nginx]
+  P --> A[FastAPI]
+  A --> U[Casos de uso]
+  U --> D[Reglas de saldo]
+  U --> M[ManagedRepository]
+  M --> S[SQLite o PostgreSQL]
+  A --> E[Motor de etiquetas existente]
+```
+
+Las pantallas de productos y etiquetas comparten la tabla seleccionable. La API calcula indicadores dentro de una instantánea consistente y limita las distribuciones y las listas recientes. El registro de existencias usa una transacción distinta de la edición de fichas. El renderer permanece aislado de las escrituras del kardex. [ADR 005](decisions/005-frontend-architecture.md).
+
+## Día 5 · Compras
+
+```mermaid
+flowchart LR
+  F[React] --> R[FastAPI]
+  R --> S[InvoiceParser]
+  S --> X[XML UBL]
+  S --> P[Poppler]
+  S --> O[Pillow y Tesseract]
+  R --> M[Conciliación]
+  R --> C[Servicio de compras]
+  C --> D[Validación Decimal]
+  C --> A[ManagedRepository]
+  A --> B[(SQLite o PostgreSQL)]
+  C --> K[Kardex]
+  F --> L[Etiquetas existentes]
+```
+
+La lectura de un documento ocurre fuera de la transacción de inventario. El servicio de compras emplea el puerto PurchaseRepository y las operaciones de catálogo e inventario de la misma conexión. Los adaptadores comparten SQL parametrizado y conservan su estrategia de bloqueo. La clave comercial protege contra documentos repetidos, la versión protege la revisión y el movimiento identifica el efecto sobre una variante. Véanse [ADR 006](decisions/006-invoice-processing.md) y [modelo de compras](PURCHASES.md).

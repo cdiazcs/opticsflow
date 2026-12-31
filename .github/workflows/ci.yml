@@ -31,6 +31,8 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements-dev.txt
           .venv/bin/python -m pip check
+      - name: Prepare local document readers for synthetic fixtures
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr-spa tesseract-ocr fonts-dejavu-core
       - name: Run mapping and configuration tests without PostgreSQL
         run: .venv/bin/python -m unittest discover -s tests_persistence -v
       - name: Run REST integration tests
@@ -85,3 +87,35 @@ jobs:
           .venv/bin/alembic upgrade head
       - name: PostgreSQL contracts and independent connections
         run: .venv/bin/python -W error::ResourceWarning -m unittest discover -s tests_postgres -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare API for isolated browser tests
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+      - name: Check frontend and exercise the real API
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium --only-shell
+          npx playwright test
+      - name: Build frontend container
+        run: docker compose --profile api build frontend

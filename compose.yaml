@@ -19,6 +19,14 @@ services:
       OPTICSFLOW_TOKEN: "${OPTICSFLOW_TOKEN:-}"
     volumes:
       - api_dev:/app/api-data
+  frontend:
+    profiles: ["api"]
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${OPTICSFLOW_UI_PORT:-5173}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
 volumes:
   api_dev:
   fml:

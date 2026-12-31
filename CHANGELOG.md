@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 (Unreleased)
+
+- Add supplier management, manual purchases, local UBL, digital PDF and Spanish OCR review, editable allocations and purchase metrics.
+- Confirm and reverse inventory movements transactionally. Reuse the existing label renderer with editable quantities.
+- Upgrade PostgreSQL to Alembic 0003 and SQLite inventory to revision 2. Keep the original SQLite catalog separate.
+- Add cross-engine transaction tests and two browser flows using synthetic fixtures. Commercial layouts and Docker runtime still require verification.
+
+## 0.5.0 (Unreleased)
+
+- Add a React and TypeScript dashboard, paginated catalog, editable spreadsheet review and SVG, PDF and ZPL workflows.
+- Add a transactional stock ledger, idempotent adjustments and returns, aggregate queries and shared SQLite/PostgreSQL tests.
+- Apply Alembic revision 0002 before starting the PostgreSQL API. SQLite development databases initialize inventory revision 1 separately.
+- Add a frontend Compose service and Chromium checks. Container runtime and hosted CI validation remain pending.
+
 ## 0.4.0.dev0 (Unreleased)
 
 - Add optional PostgreSQL 16 persistence for REST with SQLAlchemy 2, Psycopg 3 and Alembic. SQLite remains the default.

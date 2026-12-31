@@ -1,7 +1,8 @@
+from .purchase_schema_v1 import tables
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Computed, DateTime, Identity,
+from sqlalchemy import (ForeignKey, Integer, text, BigInteger, Boolean, CheckConstraint, Computed, DateTime, Identity,
                         Index, Numeric, SmallInteger, String, Text, UniqueConstraint, func, true)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -42,3 +43,29 @@ class ProductRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                   onupdate=func.now())
+    print_issue: Mapped[bool | None]
+
+
+class MovementRecord(Base):
+    __tablename__ = "movimientos"
+    __table_args__ = (
+        UniqueConstraint("codigo", "request_key", name="uq_mov_request"),
+        CheckConstraint("quantity BETWEEN 1 AND 999999999", name="ck_quantity"),
+        CheckConstraint("balance BETWEEN 0 AND 999999999", name="ck_balance"),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_reason"),
+        CheckConstraint("kind IN ('INITIAL_STOCK','ADJUSTMENT_IN','ADJUSTMENT_OUT','RETURN_IN','RETURN_OUT','PURCHASE')",
+                        name="ck_kind"),
+        Index("ix_mov_code_id", "codigo", "id"),
+        Index("uq_initial", "codigo", unique=True, postgresql_where=text("kind='INITIAL_STOCK'")),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    codigo: Mapped[str] = mapped_column(ForeignKey("productos.codigo"))
+    kind: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[int] = mapped_column(Integer)
+    balance: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(240))
+    request_key: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+purchase_tables = tables(Base.metadata)

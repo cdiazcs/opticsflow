@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from ...domain.purchases import InvoiceError, PurchaseConflict
 from ...application.ports import RepositoryError
 from ...domain.exceptions import (DuplicateProductError, InvalidProductError, LabelValidationError,
                                   ProductNotFoundError, ProductStateError, VariantConflictError)
@@ -31,6 +32,14 @@ def failure(status, code=None, message=None, details=None):
 
 
 def install(app: FastAPI):
+    @app.exception_handler(InvoiceError)
+    async def invalid_invoice(request, exc):
+        return failure(422, "INVALID_INVOICE", str(exc))
+
+    @app.exception_handler(PurchaseConflict)
+    async def purchase_conflict(request, exc):
+        return failure(409, "PURCHASE_CONFLICT", str(exc))
+
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
         return failure(exc.status_code)

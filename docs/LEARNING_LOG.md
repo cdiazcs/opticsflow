@@ -54,3 +54,23 @@ La suite pasó de 16 a 39 casos. En Python 3.14, `python3 -BS -W error::Resource
 Partimos de 73 pruebas. Añadimos tres de mapeo y configuración y quince de integración PostgreSQL. Dos sesiones pueden leer una clave libre antes de insertar. La restricción única resuelve la carrera y la transacción revierte el lote perdedor. Un bloqueo de fila resuelve otro problema, conservar los cambios parciales concurrentes.
 
 Ensayamos la revisión 0001 y la transferencia de una fila sintética. La segunda aplicación reconoció la fila existente sin volver a insertarla. En 100 000 filas el código exacto usó índice y el fragmento de modelo recorrió la tabla. [Mediciones](DATABASE.md) y [procedimiento](MIGRATIONS.md). Quedan pendientes la ejecución de Compose, Python 3.12 y el flujo remoto.
+
+## Día 4 · Panel e inventario
+
+Partimos de 91 pruebas de backend. Añadimos cinco escenarios compartidos entre SQLite y PostgreSQL, para 101 pruebas en cada versión de Python (3.12.16 y 3.14.4). Se verificaron los reintentos simultáneos, la disputa por la última unidad, las devoluciones, una reversión tras insertar, el resumen y la independencia de etiquetas e importaciones.
+
+Cinco pruebas de Vitest y dos recorridos Chromium comprobaron la interfaz con datos sintéticos. Los recorridos usan FastAPI real y SQLite temporal. La verificación de PostgreSQL se ejecutó separadamente con esquemas desechables. El navegador permitió corregir el ajuste de códigos en móvil y comprobar las descargas. Pasaron el chequeo de tipos, lint y el build. Docker Compose validó ambas configuraciones. La ejecución del daemon y GitHub Actions sigue pendiente.
+
+La cantidad impresa no describe el saldo. El kardex conserva cada cambio. Una clave idempotente identifica el mismo intento y el bloqueo de la variante serializa operaciones diferentes. La caché del navegador se invalida tras confirmar para reflejar los datos persistidos.
+
+En una copia limpia de frontend, npm ci --offline instaló las 326 dependencias desde la caché local. Pasaron typecheck, lint, las cinco pruebas de componentes y el build de producción. El primer intento encontró EPERM al ejecutar esbuild dentro del entorno restringido. La repetición con ejecución autorizada completó la validación.
+
+## Día 5 · Compras con revisión
+
+Las 108 pruebas de partida pasaron. En Python 3.14 se verificaron 58 históricas, 24 REST con SQLite, 9 de persistencia y extracción y 24 con PostgreSQL 16.4. Se añadieron dos pruebas de frontend y dos recorridos Chromium para un total de 7 pruebas Vitest y 4 de navegador. Son 126 en conjunto.
+
+El XML sintético de doce unidades terminó en una entrada, doce etiquetas y el mismo saldo tras reintentar la confirmación. Una compra manual distribuyó tres unidades entre dos variantes y se anuló mediante salidas compensatorias. También se probó el rollback cuando la segunda variante carecía de stock suficiente.
+
+Poppler leyó dos páginas digitales. Tesseract local con español leyó fotografías sintéticas en tres formatos y un PDF escaneado. Se ejecutó desde un directorio temporal de paquetes verificados, sin instalar paquetes globales. La precisión comercial sigue pendiente. TypeScript, lint y el build se comprobaron localmente. La ejecución de contenedores y GitHub Actions queda pendiente.
+
+Aprendizaje central. Extraer una referencia, decidir la variante y autorizar un movimiento son decisiones distintas. Conservar la evidencia inicial y hacer explícita la revisión permite corregir una lectura sin alterar el historial.

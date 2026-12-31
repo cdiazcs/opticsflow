@@ -7,6 +7,11 @@ from collections import Counter
 from defusedxml import ElementTree as ET
 from openpyxl import load_workbook
 
+if __package__ == "src.fml_optics":
+    from src.opticsflow.infrastructure.invoices.ubl import line_fields
+else:
+    from opticsflow.infrastructure.invoices.ubl import line_fields
+
 
 def clave(valor):
     return " ".join(str(valor if valor is not None else "").upper().split())
@@ -64,17 +69,16 @@ def leer_xml(path):
         raise ValueError("Se requiere un XML Invoice en PEN. No se convierten monedas.")
     lineas = []
     for x in raiz.findall("InvoiceLine"):
-        qty = x.find("InvoicedQuantity")
+        qty, total, reference, descriptions = line_fields(x)
         if qty is None:
             raise ValueError("Falta cantidad en una línea.")
         q = numero(qty.text)
         if not q:
             raise ValueError("Revisar línea de cantidad cero.")
-        total = x.find("LineExtensionAmount")
         if total is None or total.get("currencyID", "PEN") != "PEN":
             raise ValueError("Revisar importe neto de línea o moneda.")
-        sku = clave(x.findtext("Item/SellersItemIdentification/ID"))
-        descripcion = clave(x.findtext("Item/Description"))
+        sku = clave(reference)
+        descripcion = clave(descriptions[0] if descriptions else "")
         lineas.append(
             (sku, descripcion, q, numero(total.text), qty.get("unitCode", ""))
         )

@@ -1,0 +1,46 @@
+{
+  "name": "opticsflow",
+  "private": true,
+  "version": "0.6.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5",
+    "@hookform/resolvers": "^5",
+    "@tanstack/react-query": "^5",
+    "lucide-react": "^0.562",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-hook-form": "^7",
+    "react-is": "^19",
+    "react-router-dom": "^7",
+    "recharts": "^3",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56",
+    "@tailwindcss/vite": "^4",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16",
+    "@testing-library/user-event": "^14",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "eslint": "^9",
+    "eslint-plugin-react-hooks": "^5",
+    "jsdom": "^27",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "typescript": "^5.9",
+    "typescript-eslint": "^8",
+    "vite": "^7",
+    "vitest": "^4"
+  }
+}

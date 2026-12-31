@@ -1,4 +1,4 @@
-# OpticsFlow 0.4.0.dev0 · Etiquetas para Tienda demo
+# OpticsFlow 0.6.0 · Etiquetas para Tienda demo
 
 Aplicación web local. La primera fase prepara etiquetas para la SEWOO LK-B24. Usa códigos ya confirmados por el sistema de ventas. El catálogo de impresión es independiente del stock. Los archivos de prueba contienen dos referencias de ejemplo. No se distribuyen las facturas, ventas ni el catálogo completo.
 

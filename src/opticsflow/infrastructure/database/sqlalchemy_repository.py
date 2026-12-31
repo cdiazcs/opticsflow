@@ -8,9 +8,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...application.ports import RepositoryError
-from ...domain.exceptions import DuplicateProductError, VariantConflictError
+from ...domain.exceptions import DuplicateProductError, InvalidProductError, VariantConflictError
 from ...domain.identity import clave_variante
 from ...domain.products import FIELDS, Product, clean
+from ..printing.renderer import aviso_impresion
+from .ledger import Ledger
 from .models import ProductRecord as Row
 
 
@@ -18,6 +20,11 @@ def values(product: Product) -> dict:
     data = {k: product[k] for k in FIELDS}
     data["precio"] = Decimal(product["precio"])
     data["copias"] = int(product["copias"])
+    try:
+        data["print_issue"] = bool(aviso_impresion(product))
+    except InvalidProductError:
+        # La restricción SQL de código sigue siendo la última garantía del lote.
+        data["print_issue"] = True
     return data
 
 
@@ -26,7 +33,13 @@ def product(row: Row) -> Product:
     return dict(data, variante=clave_variante(data), active=row.active)
 
 
-class SQLAlchemyProductRepository:
+class SQLAlchemyProductRepository(Ledger):
+    lock_suffix = " FOR UPDATE"
+
+    def _query(self, sql, **params):
+        return [dict(row) for row in self.session.execute(text(sql), params).mappings()]
+
+
     def __init__(self, session: Session):
         self.session = session
         self.writing = False
@@ -39,6 +52,9 @@ class SQLAlchemyProductRepository:
                 yield
         except IntegrityError as exc:
             constraint = exc.orig.diag.constraint_name
+            if constraint == "uq_purchase":
+                from ...domain.purchases import PurchaseConflict
+                raise PurchaseConflict("El documento ya existe.") from exc
             if constraint == "uq_producto_codigo":
                 raise DuplicateProductError() from exc
             if constraint == "uq_producto_variante":
@@ -55,9 +71,11 @@ class SQLAlchemyProductRepository:
 
     def ready(self):
         revision = self.session.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0001":
+        if revision != "0003":
             raise RepositoryError()
         self.session.execute(select(Row).limit(0))
+        self.session.execute(text("SELECT balance FROM movimientos LIMIT 0"))
+        self.session.execute(text("SELECT status FROM purchases LIMIT 0"))
 
     def get(self, codigo: str) -> Product | None:
         query = select(Row).where(Row.codigo == codigo)

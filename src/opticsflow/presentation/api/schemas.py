@@ -55,6 +55,7 @@ class ProductResponse(BaseModel):
     precio: str
     copias: int
     active: bool
+    print_warning: str = ""
 
 
 class CatalogQuery(BaseModel):

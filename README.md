@@ -1,10 +1,33 @@
 # OpticsFlow
 
-**0.4.0.dev0 · Unreleased** · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+**0.6.0 · Unreleased** · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+OpticsFlow combines a Spanish React workspace, a FastAPI catalog and a transaction-based stock ledger. The original web application remains available separately. Use synthetic data only.
+
+![Dashboard with synthetic products](docs/screenshots/dashboard.png)
+
+## Purchase workflow
+
+Review a synthetic invoice, allocate its quantities across catalog variants, confirm stock movements and prepare labels. The [purchase guide](docs/PURCHASES.md) explains reconciliation and cancellation. Read the [invoice processing notes](docs/INVOICE_PROCESSING.md) for supported layouts and OCR limits. Manual entry and UBL work with the Python dependencies. Local PDF extraction requires Poppler. Scans and photos also require Tesseract with Spanish data. The API container includes both. Use Alembic revision 0003 for PostgreSQL and a dedicated development directory for SQLite. Keep private documents and databases out of Git.
+
+![Confirmed synthetic purchase](docs/screenshots/purchase.png)
+
+## React dashboard
+
+Start the API below with OPTICSFLOW_TOKEN unset. In a second terminal use Node 22.22 and run
+
+```bash
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Open [the dashboard](http://127.0.0.1:5173/dashboard). The development proxy forwards local session and API calls. From the repository root, an alternative deployment is `docker compose -p opticsflow-day4 --profile api up -d --build --wait frontend`. Its runtime still needs verification. See the [frontend guide](docs/FRONTEND.md) and [inventory rules](docs/INVENTORY.md).
+
 REST defaults to SQLite. For an isolated PostgreSQL 16 deployment, follow the [Compose and Alembic runbook](docs/MIGRATIONS.md). See [schema and measured query plans](docs/DATABASE.md). Select exactly one REST store. Switching configuration never copies records. The legacy UI stays on SQLite.
 
 
-OpticsFlow is a local Python application for preparing optical frame labels. It also includes a separate purchase comparison tool. The interface and operating guides are in Spanish.
+The separate purchase comparison utility remains independent of the new dashboard.
 
 ## Local REST API
 

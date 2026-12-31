@@ -1,0 +1,248 @@
+import { useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { History, Plus, Boxes } from "lucide-react";
+import { request, useRead, useSave, notify, type Product } from "../api";
+import { Empty, ErrorBox, Heading, Load, Modal, Pager } from "../components/ui";
+const kinds = {
+  INITIAL_STOCK: "Inventario inicial",
+  ADJUSTMENT_IN: "Ajuste de entrada",
+  ADJUSTMENT_OUT: "Ajuste de salida",
+  RETURN_IN: "Devolución recibida",
+  RETURN_OUT: "Devolución entregada",
+};
+export type Movement = {
+  id: number;
+  codigo: string;
+  kind: keyof typeof kinds | "PURCHASE";
+  quantity: number;
+  reason: string;
+  balance: number;
+  created_at: string;
+};
+type Stock = Pick<
+  Product,
+  "codigo" | "marca" | "modelo" | "color" | "talla" | "active"
+> & { balance: number };
+export function Movements({ rows }: { rows: Movement[] }) {
+  return rows.length ? (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            {[
+              "Fecha",
+              "Código",
+              "Movimiento",
+              "Motivo",
+              "Unidades",
+              "Saldo",
+            ].map((s) => (
+              <th key={s}>{s}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr key={m.id}>
+              <td>{new Date(m.created_at).toLocaleString("es-PE")}</td>
+              <td>{m.codigo}</td>
+              <td>{m.kind === "PURCHASE" ? "Compra" : kinds[m.kind]}</td>
+              <td>{m.reason}</td>
+              <td>
+                {m.kind.endsWith("OUT") ? "−" : "+"}
+                {m.quantity}
+              </td>
+              <td>{m.balance}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <Empty>Aún no hay movimientos de inventario.</Empty>
+  );
+}
+function Move({ code, close }: { code: string; close: () => void }) {
+  const key = useRef(crypto.randomUUID());
+  const save = useSave(
+    (body: object) => request("/inventory/movements", body),
+    () => {
+      notify("Movimiento registrado");
+      close();
+    },
+  );
+  return (
+    <Modal title="Registrar movimiento" close={close}>
+      <form
+        onChange={() => {
+          key.current = crypto.randomUUID();
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = Object.fromEntries(new FormData(e.currentTarget));
+          save.mutate({
+            ...data,
+            quantity: Number(data.quantity),
+            key: key.current,
+          });
+        }}
+      >
+        <fieldset className="grid gap-4" disabled={save.isPending}>
+          <label>
+            Código
+            <input name="code" required defaultValue={code} />
+          </label>
+          <label>
+            Movimiento
+            <select name="kind">
+              {Object.entries(kinds).map(([k, v]) => (
+                <option value={k} key={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Unidades físicas
+            <input name="quantity" type="number" min="1" required />
+          </label>
+          <label>
+            Motivo
+            <input required name="reason" />
+          </label>
+          <ErrorBox error={save.error} />
+          <button className="primary">Confirmar movimiento</button>
+        </fieldset>
+      </form>
+    </Modal>
+  );
+}
+export function Inventory({ history = false }: { history?: boolean }) {
+  const [params, set] = useSearchParams();
+  const [code, move] = useState<string | null>(null);
+  const page = Number(params.get("page")) || 1;
+  const filter = params.get("code") || "";
+  const query = useRead<Movement[] | Stock[] | Stock>(
+    history
+      ? "/inventory/movements?" + params
+      : filter
+        ? "/inventory/" + encodeURIComponent(filter.trim())
+        : "/inventory?page=" + page,
+  );
+  const rows = query.data
+    ? Array.isArray(query.data)
+      ? query.data
+      : [query.data]
+    : [];
+  return (
+    <>
+      <Heading
+        title={history ? "Movimientos" : "Inventario"}
+        sub={
+          history
+            ? "Kardex de entradas, salidas y saldos por variante."
+            : "Unidades físicas por variante del catálogo."
+        }
+      >
+        <Link
+          className="btn"
+          to={history ? "/inventory" : "/inventory/movements"}
+        >
+          {history ? <Boxes /> : <History />}
+          {history ? "Ver inventario" : "Movimientos"}
+        </Link>
+        <button className="primary" onClick={() => move(filter)}>
+          <Plus />
+          Registrar movimiento
+        </button>
+      </Heading>
+      <section className="panel">
+        <form
+          className="actions mb-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            set({
+              code: String(new FormData(e.currentTarget).get("code")).trim(),
+            });
+          }}
+        >
+          <input
+            name="code"
+            aria-label="Código"
+            placeholder="Código exacto"
+            defaultValue={filter}
+            key={filter}
+          />
+          <button>Consultar</button>
+          {filter && (
+            <button type="button" onClick={() => set({})}>
+              Ver todos
+            </button>
+          )}
+        </form>
+        {!query.data ? (
+          <Load error={query.error} />
+        ) : history ? (
+          <Movements rows={rows as Movement[]} />
+        ) : !rows.length ? (
+          <Empty>Registra una variante para asignar existencias.</Empty>
+        ) : (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  {["Código", "Variante", "Estado", "Unidades", "Acciones"].map(
+                    (k) => (
+                      <th key={k}>{k}</th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {(rows as Stock[]).map((r) => (
+                  <tr key={r.codigo}>
+                    <td>
+                      <Link className="textlink" to={"/products/" + r.codigo}>
+                        {r.codigo}
+                      </Link>
+                    </td>
+                    <td>
+                      {r.marca} {r.modelo}
+                      <small>
+                        {r.color} {r.talla}
+                      </small>
+                    </td>
+                    <td>{r.active ? "Activo" : "Desactivado"}</td>
+                    <td>{r.balance}</td>
+                    <td>
+                      <div className="actions">
+                        <button
+                          disabled={!r.active}
+                          onClick={() => move(r.codigo)}
+                        >
+                          Mover
+                        </button>
+                        <Link
+                          className="textlink"
+                          to={"/inventory/movements?code=" + r.codigo}
+                        >
+                          Kardex
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager
+          page={page}
+          next={rows.length === 25}
+          set={(n) => set({ page: String(n), code: filter })}
+        />
+      </section>
+      {code !== null && <Move code={code} close={() => move(null)} />}
+    </>
+  );
+}

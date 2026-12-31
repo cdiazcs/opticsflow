@@ -1,10 +1,10 @@
-# OpticsFlow REST 0.4.0.dev0
+# OpticsFlow REST 0.6.0
 
 Uso local con documentos ficticios. Levanta Uvicorn siguiendo [desarrollo](DEVELOPMENT.md). La dirección base es http://127.0.0.1:8000. Swagger está en /docs, ReDoc en /redoc y el contrato JSON en /openapi.json. Las interfaces de documentación predeterminadas pueden requerir conexión para descargar JavaScript y CSS.
 
 ## Sesión y salud
 
-Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0001). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
+Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0003). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
 
 ```bash
 base=http://127.0.0.1:8000
@@ -70,3 +70,54 @@ Ejemplo de respuesta 409
 ```
 
 400 corresponde a una petición o libro incorrectos, 403 a acceso rechazado, 404 a recurso ausente, 409 a identidad o estado en conflicto, 413 a tamaño excesivo, 422 a validación, 500 a error inesperado y 503 a almacenamiento indisponible. Para diagnosticar, conserva X-Request-ID y Server-Timing sin copiar el token ni datos de la ficha.
+
+## Panel e inventario · 0.5.0
+
+Todas las rutas siguientes usan /api/v1 y X-FML. Las fichas de productos añaden print_warning. Una cadena vacía indica compatibilidad con PDF y ZPL. El campo identifica las incompatibilidades detectadas al consultar.
+
+| Método | Ruta | Resultado |
+|---|---|---|
+| GET | /dashboard/summary | total, active, brands, stock, issues, pending, by_brand, by_category, latest y recent |
+| GET | /inventory?page=1 | 25 variantes como máximo con balance y active |
+| GET | /inventory/00000007 | Saldo de una variante, 404 si falta |
+| GET | /inventory/movements?code=00000007&page=1 | Kardex descendente, código opcional |
+| POST | /inventory/movements | Movimiento confirmado con saldo posterior, HTTP 200 |
+
+Ejemplo sintético de cuerpo para una variante existente
+
+```json
+{"code":"00000007","kind":"INITIAL_STOCK","quantity":4,"reason":"Conteo de demostración","key":"7b7c476f-1b2f-4b5e-898e-8e6120d076af"}
+```
+
+Conserva el UUID ante un reintento del mismo movimiento. Genera otro para una operación diferente. Un conflicto de saldo, estado o clave devuelve 409. Las cantidades y tipos inválidos producen 422. Consulta [inventario](INVENTORY.md).
+
+## Compras · 0.6.0
+
+Usar /api/v1, X-FML y los esquemas de /docs. Las listas admiten page desde 1 y devuelven hasta 25 elementos. Las fechas son ISO AAAA-MM-DD. Los importes de entrada se envían como cadenas decimales.
+
+| Método | Ruta | Función |
+|---|---|---|
+| GET, POST | /suppliers | Buscar con q o crear con ruc, name y datos opcionales |
+| PATCH | /suppliers/{uid} | Actualizar name, contact, trade_name o active |
+| POST | /invoices/preview | Multipart file de hasta 10 MB. Devuelve campos, líneas, origen y advertencias |
+| POST | /invoices/reconcile | Recibe Purchase y sugiere variantes por línea sin guardarlas |
+| POST | /invoices/validate | Comprueba proveedor, importes y reparto. Devuelve counts y warnings |
+| GET, POST | /purchases | Filtrar por supplier_id, status, since y until o registrar una revisión |
+| GET, PATCH | /purchases/{uid} | Consultar o reemplazar el borrador completo con version |
+| POST | /purchases/{uid}/confirm | Confirmar con version y reviewed verdadero |
+| POST | /purchases/{uid}/cancel | Anular con los mismos campos y versión actual |
+| POST | /purchases/{uid}/labels | Obtener copies para PDF o ZPL |
+| GET | /dashboard/purchases | Mes actual, estados, evolución, proveedores y últimas compras |
+
+Ejemplo sintético de registro tras crear el proveedor y la variante. Sustituye supplier_id por el id real del entorno de prueba.
+
+```json
+{
+  "supplier_id":"id-de-prueba", "doc_type":"01", "series":"ZZ01", "number":"000015",
+  "issued":"2026-01-02", "currency":"PEN", "subtotal":"120", "tax":"12", "total":"132",
+  "items":[{"sku":"DEMO","quantity":12,"cost":"10","basis":"net","base":"120","tax":"12",
+            "allocations":[{"code":"00000007","quantity":12}]}]
+}
+```
+
+El cuerpo de confirmación inicial es `{"version":1,"reviewed":true}`. Reenviar la confirmación ya aplicada devuelve la compra actual. Una versión obsoleta en una transición nueva, un proveedor inactivo o una identidad duplicada producen 409. La confirmación verifica códigos activos, asignaciones y aritmética incluso cuando ya se ejecutó validate. La anulación conserva el número reservado.

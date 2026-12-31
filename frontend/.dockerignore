@@ -1,0 +1,9 @@
+**
+!index.html
+!tsconfig.json
+!vite.config.ts
+!package*.json
+!.npmrc
+!nginx.conf
+!src/
+!src/**

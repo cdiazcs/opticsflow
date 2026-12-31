@@ -28,7 +28,7 @@ El servicio usa pg_catalog_data en red interna sin publicar 5432. El rol optics_
 
 ## Ciclo de esquema
 
-Con entorno virtual activo y URL apuntando exclusivamente a una base vacía desechable, verifica el ciclo completo. El downgrade de 0001 elimina productos. Nunca lo uses para recuperar datos.
+Con entorno virtual activo y URL apuntando exclusivamente a una base vacía desechable, verifica el ciclo completo. El downgrade de 0003 descarta las compras y se bloquea si existen entradas PURCHASE. El downgrade de 0002 elimina el kardex y el de 0001 elimina productos. Nunca lo uses para recuperar datos.
 
 ```bash
 alembic upgrade head

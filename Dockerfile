@@ -1,4 +1,5 @@
 FROM python:3.12-slim AS api
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-spa tzdata && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 OPTICSFLOW_DATA=/app/api-data
 COPY requirements.txt requirements-offline.txt requirements-api.txt ./

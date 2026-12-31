@@ -86,3 +86,7 @@ exports/
 !/ejemplos/Monturas.xlsx
 !/ejemplos/Prueba.pdf
 !/ejemplos/Prueba.zpl
+!/frontend/index.html
+/frontend/dist/
+/frontend/test-results/
+/frontend/playwright-report/
