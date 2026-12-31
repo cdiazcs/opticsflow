@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 (Unreleased)
+
+- Record sales, returns and compensating cancellations through a transactional stock ledger.
+- Preview and reconcile historical XLS, XLSX and CSV data separately from operational sales.
+- Add period comparisons, ABC rankings, inventory aging, replenishment review and spreadsheet exports.
+- Require Alembic 0004 for PostgreSQL. SQLite initializes sales revision 1 independently of inventory revision 2.
+
 ## 0.6.0 (Unreleased)
 
 - Add supplier management, manual purchases, local UBL, digital PDF and Spanish OCR review, editable allocations and purchase metrics.

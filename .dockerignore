@@ -26,3 +26,4 @@ src/opticsflow/**
 alembic/**
 !alembic/**/*.py
 !alembic/script.py.mako
+private_samples/**

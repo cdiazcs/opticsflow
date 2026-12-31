@@ -34,6 +34,8 @@ def initialize(path: Path) -> None:
         db.row_factory = sqlite3.Row
         migrate_api(db)
         initialize_ledger(db)
+        from .sales_schema_v1 import initialize_sales
+        initialize_sales(db)
 
 
 @contextmanager
@@ -53,6 +55,7 @@ def connect(path: Path):
 
 
 class ApiCatalog(SQLiteProductRepository, Ledger):
+    movement_day = "CAST(julianday(date(created_at,'-5 hours')) - 2440587.5 AS INTEGER)"
     insertion_order = "rowid"
 
     def _query(self, sql, **params):
@@ -104,6 +107,7 @@ class ApiCatalog(SQLiteProductRepository, Ledger):
     def ready(self):
         self.db.execute("SELECT balance FROM movimientos LIMIT 0")
         self.db.execute("SELECT status FROM purchases LIMIT 0")
+        self.db.execute("SELECT status FROM sales LIMIT 0")
         self.db.execute("""SELECT codigo,categoria,marca,modelo,color,talla,precio,
                            copias,variante,active,print_issue FROM productos LIMIT 0""")
 

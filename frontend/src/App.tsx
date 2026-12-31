@@ -1,3 +1,7 @@
+import { Analytics } from "./features/analytics/reports";
+import { StockReport } from "./features/analytics/stock";
+import { Sales, SaleDetail, NewSale } from "./features/sales/views";
+import { SalesImport } from "./features/sales/import";
 import { useEffect, useState, lazy, Suspense } from "react";
 import {
   Link,
@@ -214,15 +218,23 @@ export function App() {
                 element={<PurchaseEditor key="upload" upload />}
               />
               <Route path="/purchases/:id" element={<PurchaseDetail />} />
-              {["sales", "analytics", "replenishment", "settings"].map(
-                (path) => (
-                  <Route
-                    key={path}
-                    path={"/" + path}
-                    element={<Future module={module} title={title} />}
-                  />
-                ),
-              )}
+              <Route
+                path="/analytics/inventory"
+                element={<StockReport aging />}
+              />
+              <Route path="/analytics/*" element={<Analytics />} />
+              <Route path="/replenishment" element={<StockReport />} />
+              <Route path="/sales" element={<Sales />} />
+              <Route path="/sales/new" element={<NewSale />} />
+              <Route path="/sales/import" element={<SalesImport />} />
+              <Route path="/sales/:id" element={<SaleDetail />} />
+              {["settings"].map((path) => (
+                <Route
+                  key={path}
+                  path={"/" + path}
+                  element={<Future module={module} title={title} />}
+                />
+              ))}
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </Suspense>

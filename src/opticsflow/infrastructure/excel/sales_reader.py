@@ -1,0 +1,164 @@
+"""Lectores de reportes sin persistencia de archivos ni columnas de clientes."""
+
+import csv
+import io
+import unicodedata
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from xml.etree.ElementTree import ParseError
+
+import xlrd
+from defusedxml.common import DefusedXmlException
+from openpyxl import load_workbook
+
+from ...domain.sales import SaleError
+
+ALIASES = {
+    "document": "DOCUMENTO|NUMERO|COMPROBANTE|NRO DOCUMENTO|NRO COMPROBANTE",
+    "external_ref": "REFERENCIA|ID VENTA|ID EXTERNO",
+    "doc_type": "TIPO|TIPO DOCUMENTO",
+    "branch": "SUCURSAL|SEDE|TIENDA",
+    "issued": "FECHA|FECHA EMISION|FECHA DE EMISION",
+    "code": "CODIGO|CODIGO PRODUCTO|CODIGO INTERNO|SKU",
+    "quantity": "CANTIDAD|UNIDADES|CANT|VENDIDOS",
+    "price": "PRECIO|PRECIO UNITARIO|PVENTA",
+    "discount": "DESCUENTO|DSCTO",
+    "total": "TOTAL|IMPORTE TOTAL|TOTAL DOCUMENTO",
+    "paid": "PAGADO|COBRADO|COBROS",
+    "tax": "IGV|IMPUESTO|IMPUESTOS",
+    "currency": "MONEDA",
+    "cost": "COSTO HISTORICO|COSTO UNITARIO HISTORICO",
+    "material": "MATERIAL",
+    "supplier": "PROVEEDOR",
+}
+MAP = {alias: k for k, aliases in ALIASES.items() for alias in [*aliases.split("|"), k.upper()]}
+
+
+def csv_rows(raw, sheet):
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")
+    if not sheet:
+        return ["CSV"]
+    if sheet != "CSV":
+        raise SaleError("Hoja inexistente.")
+    first = text[:4096]
+    sep = max(
+        [";", ",", "\t"], key=lambda s: sum(line.count(s) for line in first.splitlines()[:10])
+    )
+    return limited(csv.reader(io.StringIO(text), delimiter=sep))
+
+
+def xlsx_rows(raw, sheet):
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        if sum(x.file_size for x in z.infolist()) > 60000000:
+            raise SaleError("Libro demasiado grande.")
+    wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    try:
+        return (
+            wb.sheetnames
+            if not sheet
+            else limited(wb[sheet].iter_rows(values_only=True, max_col=60))
+        )
+    finally:
+        wb.close()
+
+
+def xls_rows(raw, sheet):
+    wb = xlrd.open_workbook(file_contents=raw, on_demand=True)
+    try:
+        if not sheet:
+            return wb.sheet_names()
+        ws = wb.sheet_by_name(sheet)
+        return limited(
+            (
+                [
+                    xlrd.xldate_as_datetime(c.value, wb.datemode)
+                    if c.ctype == xlrd.XL_CELL_DATE
+                    else c.value
+                    for c in ws.row(i)[:60]
+                ]
+                for i in range(ws.nrows)
+            )
+        )
+    finally:
+        wb.release_resources()
+
+
+def limited(rows):
+    result = []
+    for i, row in enumerate(rows, 1):
+        if i > 5000:
+            raise SaleError("Máximo 5000 filas por hoja.")
+        result.append(row[:60])
+    return result
+
+
+READERS = {".xlsx": xlsx_rows, ".xls": xls_rows, ".csv": csv_rows}
+
+
+def cell(v):
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v if v is not None else "").strip()
+
+
+def norm(v):
+    text = unicodedata.normalize("NFKD", cell(v)).encode("ascii", "ignore").decode()
+    return " ".join(text.upper().replace("_", " ").replace(".", "").split())
+
+
+def preview(raw, name, sheet, header, mapping):
+    reader = READERS.get(Path(name).suffix.lower())
+    if not reader:
+        raise SaleError("Elige un XLS, XLSX o CSV.")
+    try:
+        rows = reader(raw, sheet)
+    except (
+        ValueError,
+        KeyError,
+        IndexError,
+        OSError,
+        zipfile.BadZipFile,
+        ParseError,
+        DefusedXmlException,
+        xlrd.XLRDError,
+        csv.Error,
+    ) as exc:
+        raise SaleError("Revisa el archivo y la hoja.") from exc
+    if not sheet:
+        return dict(sheets=rows)
+    if not rows or header > len(rows):
+        raise SaleError("No se encontró el encabezado.")
+    header = header or 1 + max(
+        range(min(25, len(rows))), key=lambda i: sum(norm(v) in MAP for v in rows[i])
+    )
+    fields = [norm(v) for v in rows[header - 1]]
+    while fields and not fields[-1]:
+        fields.pop()
+    if not mapping:
+        for i, v in enumerate(fields):
+            if v in MAP:
+                mapping.setdefault(MAP[v], i)
+    if len(set(mapping.values())) != len(mapping) or any(
+        k not in ALIASES or type(i) != int or not 0 <= i < len(fields) for k, i in mapping.items()
+    ):
+        raise SaleError("Cada campo necesita una columna diferente.")
+    output = []
+    for i, row in enumerate(rows[header:], header + 1):
+        data = {k: cell(row[j]) if j < len(row) else "" for k, j in mapping.items()}
+        if not any(data.values()):
+            continue
+        if data.get("code", "").isdigit():
+            data["code"] = data["code"].zfill(8)
+        for fmt in ("%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                data["issued"] = datetime.strptime(data.get("issued", ""), fmt).date().isoformat()
+            except ValueError:
+                pass
+        output.append(dict(row=i, **data))
+    return dict(header=header, columns=[x[:60] for x in fields], mapping=mapping, rows=output)

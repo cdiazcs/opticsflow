@@ -778,3 +778,41 @@ pre {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 18px;
+  margin: 18px 0;
+}
+.kpis strong {
+  font-size: 20px;
+  display: block;
+  margin-top: 4px;
+}
+.kpis > div {
+  border-left: 3px solid #acdcd4;
+  padding-left: 13px;
+}
+.quality {
+  font-size: 12px;
+  background: #f1f6f8;
+  color: #425969;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.sale-line {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+main nav a.active {
+  background: var(--teal);
+  color: white;
+}
+@media (max-width: 650px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpis strong {
+    font-size: 16px;
+  }
+}

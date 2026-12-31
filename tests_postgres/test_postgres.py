@@ -25,6 +25,7 @@ from src.opticsflow.presentation.api.main import create_app
 from src.opticsflow.tools.migrate_catalog import migrate
 from tests_rest import test_rest as contract
 from tests_rest.test_inventory import InventoryCases
+from tests_rest.test_sales import SalesCases
 from tests_rest.test_purchases import PurchaseCases
 
 P, Q = dict(contract.P, copias=1), dict(contract.Q, copias=1)
@@ -140,7 +141,7 @@ class Storage(Disposable, unittest.TestCase):
                 self.assertIsNone(repo.get(Q["codigo"]))
 
 
-class PostgresRest(PurchaseCases, InventoryCases, Disposable, unittest.IsolatedAsyncioTestCase):
+class PostgresRest(SalesCases, PurchaseCases, InventoryCases, Disposable, unittest.IsolatedAsyncioTestCase):
     # El mismo contrato HTTP que SQLite, incluyendo los archivos de referencia.
     request = contract.Rest.request
     test_crud = contract.Rest.test_crud_and_reserved_keys

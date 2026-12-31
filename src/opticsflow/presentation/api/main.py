@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from ...infrastructure.database.api_catalog import initialize, connect
 from .dependencies import authorize
 from .exception_handlers import RESPONSES, failure, install
-from .routers import health, imports, inventory, labels, products, purchases
+from .routers import health, imports, inventory, labels, products, purchases, sales, analytics
 
 log = logging.getLogger("uvicorn.error")
 MAX_BODY = 12_000_000
@@ -48,7 +48,7 @@ def create_app(database: Path | None = None, token: str | None = None, *,
                 log.error(json.dumps({"event": "database_unavailable"}))
             yield
 
-    api = FastAPI(title="OpticsFlow", version="0.6.0", lifespan=lifespan,
+    api = FastAPI(title="OpticsFlow", version="0.7.0", lifespan=lifespan,
                   description="Catálogo local de demostración. Usa X-FML en Authorize. "
                               "Las bajas son lógicas y la impresión no modifica existencias.")
     api.state.database = db
@@ -92,7 +92,7 @@ def create_app(database: Path | None = None, token: str | None = None, *,
 
     api.include_router(health.router, responses={503: RESPONSES[503]})
     v1 = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)], responses=RESPONSES)
-    for router in (products.router, imports.router, labels.router, inventory.router, purchases.router):
+    for router in (products.router, imports.router, labels.router, inventory.router, purchases.router, sales.router, analytics.router):
         v1.include_router(router)
     api.include_router(v1)
     return api

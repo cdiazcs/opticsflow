@@ -1,3 +1,4 @@
+from .sales_schema_v1 import tables as sales_tables
 from .purchase_schema_v1 import tables
 from datetime import datetime
 from decimal import Decimal
@@ -53,7 +54,7 @@ class MovementRecord(Base):
         CheckConstraint("quantity BETWEEN 1 AND 999999999", name="ck_quantity"),
         CheckConstraint("balance BETWEEN 0 AND 999999999", name="ck_balance"),
         CheckConstraint("length(trim(reason)) > 0", name="ck_reason"),
-        CheckConstraint("kind IN ('INITIAL_STOCK','ADJUSTMENT_IN','ADJUSTMENT_OUT','RETURN_IN','RETURN_OUT','PURCHASE')",
+        CheckConstraint("kind IN ('INITIAL_STOCK','ADJUSTMENT_IN','ADJUSTMENT_OUT','RETURN_IN','RETURN_OUT','PURCHASE','SALE')",
                         name="ck_kind"),
         Index("ix_mov_code_id", "codigo", "id"),
         Index("uq_initial", "codigo", unique=True, postgresql_where=text("kind='INITIAL_STOCK'")),
@@ -69,3 +70,4 @@ class MovementRecord(Base):
 
 
 purchase_tables = tables(Base.metadata)
+sales_metadata = sales_tables(Base.metadata)

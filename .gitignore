@@ -90,3 +90,4 @@ exports/
 /frontend/dist/
 /frontend/test-results/
 /frontend/playwright-report/
+/private_samples/

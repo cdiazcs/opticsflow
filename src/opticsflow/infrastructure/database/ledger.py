@@ -1,5 +1,5 @@
 """Consultas comunes a SQLite y PostgreSQL, siempre sobre la transacción del repositorio."""
-from .purchase_store import PurchaseStore
+from .sales_store import SalesStore
 from datetime import datetime, timezone
 
 
@@ -43,7 +43,7 @@ STOCK = """COALESCE((SELECT balance FROM movimientos m WHERE m.codigo=p.codigo
                      ORDER BY m.id DESC LIMIT 1),0)"""
 
 
-class Ledger(PurchaseStore):
+class Ledger(SalesStore):
     insertion_order = "id"
 
     def _query(self, sql, **params):

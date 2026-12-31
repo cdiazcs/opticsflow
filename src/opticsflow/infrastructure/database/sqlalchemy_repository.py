@@ -34,6 +34,7 @@ def product(row: Row) -> Product:
 
 
 class SQLAlchemyProductRepository(Ledger):
+    movement_day = "(CAST(created_at AT TIME ZONE 'America/Lima' AS date) - DATE '1970-01-01')"
     lock_suffix = " FOR UPDATE"
 
     def _query(self, sql, **params):
@@ -71,11 +72,12 @@ class SQLAlchemyProductRepository(Ledger):
 
     def ready(self):
         revision = self.session.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0003":
+        if revision != "0004":
             raise RepositoryError()
         self.session.execute(select(Row).limit(0))
         self.session.execute(text("SELECT balance FROM movimientos LIMIT 0"))
         self.session.execute(text("SELECT status FROM purchases LIMIT 0"))
+        self.session.execute(text("SELECT status FROM sales LIMIT 0"))
 
     def get(self, codigo: str) -> Product | None:
         query = select(Row).where(Row.codigo == codigo)

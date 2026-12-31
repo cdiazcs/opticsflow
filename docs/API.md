@@ -1,10 +1,10 @@
-# OpticsFlow REST 0.6.0
+# OpticsFlow REST 0.7.0
 
 Uso local con documentos ficticios. Levanta Uvicorn siguiendo [desarrollo](DEVELOPMENT.md). La dirección base es http://127.0.0.1:8000. Swagger está en /docs, ReDoc en /redoc y el contrato JSON en /openapi.json. Las interfaces de documentación predeterminadas pueden requerir conexión para descargar JavaScript y CSS.
 
 ## Sesión y salud
 
-Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0003). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
+Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0004). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
 
 ```bash
 base=http://127.0.0.1:8000
@@ -121,3 +121,29 @@ Ejemplo sintético de registro tras crear el proveedor y la variante. Sustituye 
 ```
 
 El cuerpo de confirmación inicial es `{"version":1,"reviewed":true}`. Reenviar la confirmación ya aplicada devuelve la compra actual. Una versión obsoleta en una transición nueva, un proveedor inactivo o una identidad duplicada producen 409. La confirmación verifica códigos activos, asignaciones y aritmética incluso cuando ya se ejecutó validate. La anulación conserva el número reservado.
+
+## Ventas e informes · 0.7.0
+
+Prefijo /api/v1 y cabecera X-FML. Los importes de entrada son cadenas en soles y los importes de salida son céntimos. Los porcentajes están expresados sobre 100.
+
+| Método y ruta | Uso |
+| --- | --- |
+| GET /sales | page desde 1, 25 por página. since, until, branch, brand, model, category, status, source |
+| POST /sales | Crear borrador |
+| GET /sales/{id} | Cabecera, líneas y devoluciones |
+| POST /sales/{id}/confirm o /cancel | Confirmar o compensar |
+| POST /sales/{id}/returns | key UUID e items con code, quantity y restock booleano |
+| POST /sales/import/preview | Multipart file, sheet, header desde 1 o 0 automático, mapping JSON de campo a índice desde 0. Sin sheet enumera hojas |
+| POST /sales/import/validate o /confirm | JSON con mode, layout, rows y authorize_stock. Cada fila necesita row |
+| GET /sales/import/history | Lotes por página |
+| GET /analytics/{informe} | summary, sales, sales-trend, top-products, top-brands, categories, profitability, inventory-aging, abc y data-quality |
+| GET /replenishment y /replenishment/{code} | window, lead, review, safety, pending, pack, verified, group |
+| POST /analytics/export | report, format csv o xlsx, filters y selection opcional de código a cantidad ajustada |
+
+Ejemplo de borrador sintético para una variante ya registrada.
+
+```json
+{"branch":"DEMO","doc_type":"INTERNO","document":"D-1","issued":"2026-01-01","currency":"PEN","tax":"0","items":[{"code":"00000007","quantity":3,"price":"10.01"}]}
+```
+
+Para bimestres usa GET /api/v1/analytics/sales-trend?period=year&grain=bimester. Para ABC usa metric=units, revenue o margin, dimension=code y límites a=80 y b=95. page empieza en 1 y size admite 1–500. period=custom requiere since y until ISO. Las exportaciones incluyen todo el resultado filtrado. Consulta /docs para los valores admitidos y [ventas](SALES.md), [indicadores](ANALYTICS.md) y [reposición](REPLENISHMENT.md) para su interpretación.

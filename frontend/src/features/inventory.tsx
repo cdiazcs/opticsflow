@@ -13,7 +13,7 @@ const kinds = {
 export type Movement = {
   id: number;
   codigo: string;
-  kind: keyof typeof kinds | "PURCHASE";
+  kind: keyof typeof kinds | "PURCHASE" | "SALE";
   quantity: number;
   reason: string;
   balance: number;
@@ -46,10 +46,16 @@ export function Movements({ rows }: { rows: Movement[] }) {
             <tr key={m.id}>
               <td>{new Date(m.created_at).toLocaleString("es-PE")}</td>
               <td>{m.codigo}</td>
-              <td>{m.kind === "PURCHASE" ? "Compra" : kinds[m.kind]}</td>
+              <td>
+                {m.kind === "SALE"
+                  ? "Venta"
+                  : m.kind === "PURCHASE"
+                    ? "Compra"
+                    : kinds[m.kind]}
+              </td>
               <td>{m.reason}</td>
               <td>
-                {m.kind.endsWith("OUT") ? "−" : "+"}
+                {m.kind === "SALE" || m.kind.endsWith("OUT") ? "−" : "+"}
                 {m.quantity}
               </td>
               <td>{m.balance}</td>

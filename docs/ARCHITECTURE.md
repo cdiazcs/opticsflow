@@ -148,3 +148,20 @@ flowchart LR
 ```
 
 La lectura de un documento ocurre fuera de la transacción de inventario. El servicio de compras emplea el puerto PurchaseRepository y las operaciones de catálogo e inventario de la misma conexión. Los adaptadores comparten SQL parametrizado y conservan su estrategia de bloqueo. La clave comercial protege contra documentos repetidos, la versión protege la revisión y el movimiento identifica el efecto sobre una variante. Véanse [ADR 006](decisions/006-invoice-processing.md) y [modelo de compras](PURCHASES.md).
+
+## Ventas y analítica · 0.7.0
+
+React consume los routers sales y analytics. El dominio valida identidad, importes y devoluciones. La aplicación coordina el puerto SalesRepository y el kardex en una transacción. SalesStore comparte SQL entre ambos motores. Los lectores son estrategias por extensión. La analítica consume agregados sin depender de React ni del lector de archivos.
+
+```mermaid
+erDiagram
+    sales_imports o|--o{ sales : agrupa
+    sales ||--o{ sale_items : detalla
+    productos ||--o{ sale_items : identifica
+    sales ||--o{ sale_returns : revierte
+    sale_returns ||--|{ sale_return_items : contiene
+    movimientos o|--o| sale_items : salida
+    movimientos o|--o| sale_return_items : reingreso
+```
+
+Los documentos agregados carecen de líneas. Las relaciones con movimientos son opcionales porque el historial no afecta stock y una devolución dañada no reingresa. [ADR 007](decisions/007-sales-analytics.md).

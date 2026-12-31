@@ -1,6 +1,6 @@
 [project]
 name = "fml-optics"
-version = "0.6.0"
+version = "0.7.0"
 requires-python = ">=3.10,<3.15"
 dependencies = ["openpyxl==3.1.5", "et-xmlfile==2.0.0", "defusedxml==0.7.1", "xlrd==2.0.1"]
 [tool.uv]

@@ -74,3 +74,9 @@ El XML sintético de doce unidades terminó en una entrada, doce etiquetas y el 
 Poppler leyó dos páginas digitales. Tesseract local con español leyó fotografías sintéticas en tres formatos y un PDF escaneado. Se ejecutó desde un directorio temporal de paquetes verificados, sin instalar paquetes globales. La precisión comercial sigue pendiente. TypeScript, lint y el build se comprobaron localmente. La ejecución de contenedores y GitHub Actions queda pendiente.
 
 Aprendizaje central. Extraer una referencia, decidir la variante y autorizar un movimiento son decisiones distintas. Conservar la evidencia inicial y hacer explícita la revisión permite corregir una lectura sin alterar el historial.
+
+## Día 6 · 0.7.0
+
+La identidad de negocio impide repetir salidas aunque cambie el archivo. Una transacción conserva unidos el documento y el kardex. Agrupar por documento antes de sumar evita duplicar cobros por cada línea. El margen exige costos comparables. Un producto agotado puede conservar demanda invisible.
+
+Se pasó de 126 a 143 pruebas locales con datos sintéticos. Resultado final de 58 clásicas, 33 REST y métricas, 9 de persistencia, 29 sobre PostgreSQL temporal, 9 Vitest y 5 Chromium. En ambos motores el escenario de venta, reintento y devolución dio 10 → 7 → 7 → 8. Tres etiquetas e historial independiente conservaron 8. TypeScript, ESLint, build y configuración Compose validados. Quedan pendientes Docker en ejecución, CI, validación de documentos reales ausentes y análisis del tamaño del paquete web.

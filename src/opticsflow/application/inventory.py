@@ -5,6 +5,9 @@ from .ports import ManagedRepository
 
 
 def record(repo: ManagedRepository, code: str, kind: Kind, quantity: int, reason: str, key: str):
+    if kind == Kind.SALE:
+        from ..domain.exceptions import InvalidProductError
+        raise InvalidProductError("Registra las ventas desde su módulo.")
     if kind == Kind.PURCHASE:
         raise ProductStateError("Registra la entrada desde Compras.")
     data = dict(codigo=code, kind=kind.value, quantity=quantity, reason=reason.strip(), request_key=key)
