@@ -4,8 +4,8 @@ from hashlib import sha256
 
 from ..domain.exceptions import ProductStateError
 from .catalog import obtener
-from .opening import post
 from .sales import now, signature
+from .stock import post
 
 
 def review(repo, codes):
@@ -15,12 +15,10 @@ def review(repo, codes):
     rows = []
     for product in repo.enrich(products):
         code = product["codigo"]
-        if product["deleted"]:
-            raise ProductStateError(f"{code} ya está eliminado.")
         last = repo.movement(code)
         rows.append(
             dict(
-                code=code,
+                product_id=product["product_id"],code=code,
                 brand=product["marca"],
                 model=product["modelo"],
                 active=bool(product["active"]),
@@ -62,6 +60,5 @@ def remove(repo, key, items, reason, confirmed, write_off, phrase):
                 continue
             if row["stock"]:
                 post(repo, code, row["stock"], -row["stock"], f"Baja {key} · {reason}")
-            repo.set_active(code, False)
-            repo.log_operation("removed_products", dict(code=code, receipt=key))
+            repo.retire(code)
     return {"repeated": False}

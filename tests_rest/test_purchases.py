@@ -138,6 +138,8 @@ class PurchaseCases:
         sale = SALES + "/" + (await self.request("POST", SALES, 201, json=SALE)).json()["id"]
         await self.request("POST", sale + "/confirm")
         before = [(await self.request("GET", url)).json() for url in (path, sale)]
+        await self.request("PATCH", contract.BASE + "/" + CODE, json=dict(unit_cost="16.55", precio="25"))
+        self.assertEqual(before, [(await self.request("GET", url)).json() for url in (path, sale)])
         base = contract.BASE + "/removals/"
         items = (await self.request("POST", base + "preview", json=dict(codes=[CODE]))).json()
         self.assertEqual(items[0]["stock"], 9)
@@ -149,7 +151,7 @@ class PurchaseCases:
             ),
         )
         self.assertEqual(before, [(await self.request("GET", url)).json() for url in (path, sale)])
-        await self.request("POST", SALES, 409, json=dict(SALE, document="OTHER"))
+        await self.request("POST", SALES, 404, json=dict(SALE, document="OTHER"))
 
     async def test_purchase_end_to_end(self):
         data = await self.fixture()

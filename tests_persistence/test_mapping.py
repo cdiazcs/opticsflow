@@ -24,7 +24,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(data["precio"], Decimal("0.01"))
         self.assertEqual(data["copias"], 500)
         mapped = product(ProductRecord(**data, active=False))
-        self.assertEqual(mapped, dict(p, active=False, variante=clave_variante(p)))
+        self.assertEqual(mapped, dict(p, product_id=None,active=False, variante=clave_variante(p)))
 
     def test_invalid_configuration_does_not_fall_back(self):
         with self.assertRaises(ValueError):
@@ -39,7 +39,8 @@ class Mapping(unittest.TestCase):
             path = Path(tmp) / "sample.sqlite"
             initialize(path)
             with connect(path) as repo, repo.transaction():
-                repo.db.execute("INSERT INTO productos(codigo,variante) VALUES ('bad','old')")
+                repo.db.execute("INSERT INTO product_identities(product_id,codigo,snapshot) VALUES ('id','00000001','{}')")
+                repo.db.execute("INSERT INTO productos(codigo,variante,product_id) VALUES ('bad','old','id')")
             before = path.read_bytes()
             report = migrate(path)
             self.assertTrue(report["dry_run"])

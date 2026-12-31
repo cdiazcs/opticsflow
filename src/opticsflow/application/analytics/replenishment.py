@@ -72,6 +72,9 @@ def facts(repo, q):
         qty = r.pop("quantity")
         fallback=r.pop("opening_cost")
         r["unit_cost"] = int(round(Decimal(str(base)) * 100 / qty)) if qty else fallback
+        override=r.pop("override_cost",None)
+        if r.pop("override_code",None):
+            r["unit_cost"]=override
         r["estimated_value"] = (
             r["unit_cost"] * r["stock"]
             if r["unit_cost"] is not None and r["stock"] is not None

@@ -46,7 +46,13 @@ def initialize(path: Path) -> None:
         from .removal_schema import initialize_removals
 
         initialize_removals(db)
+        with db:
+            db.execute("""CREATE TABLE IF NOT EXISTS reference_costs(
+                 code TEXT PRIMARY KEY REFERENCES productos(codigo),
+                 cost INTEGER CHECK(cost >= 0))""")
 
+        from .identity_schema import migrate_sqlite
+        migrate_sqlite(db)
 
 @contextmanager
 def connect(path: Path):
@@ -73,7 +79,9 @@ class ApiCatalog(SQLiteProductRepository, Ledger):
         return [dict(row) for row in self.db.execute(sql, params)]
 
     def insert(self, producto, variante):
-        super().insert(producto, variante)
+        self.db.execute("""INSERT INTO productos(product_id,codigo,categoria,marca,modelo,color,talla,precio,copias,variante)
+            VALUES (:product_id,:codigo,:categoria,:marca,:modelo,:color,:talla,:precio,:copias,:variante)""",
+            dict(producto,product_id=self.register_identity(producto),variante=variante))
         self.db.execute(
             "UPDATE productos SET print_issue=? WHERE codigo=?",
             (bool(aviso_impresion(producto)), producto["codigo"]),
@@ -114,13 +122,10 @@ class ApiCatalog(SQLiteProductRepository, Ledger):
             if value:
                 filters.append(name + "=?")
                 params.append(clean(value))
-        if active == "deleted":
-            filters.append("codigo IN (SELECT code FROM removed_products)")
-        elif active is not None:
-            if not active:
-                filters.append("codigo NOT IN (SELECT code FROM removed_products)")
+        if active is not None:
             filters.append("active=?")
             params.append(active)
+
         where = " WHERE " + " AND ".join(filters) if filters else ""
         with self.snapshot():
             total = self.db.execute("SELECT count(*) FROM productos" + where, params).fetchone()[0]
@@ -137,6 +142,7 @@ class ApiCatalog(SQLiteProductRepository, Ledger):
         self.db.execute("SELECT status FROM purchases LIMIT 0")
         self.db.execute("SELECT status FROM sales LIMIT 0")
         self.db.execute("SELECT cutoff FROM stock_batches LIMIT 0")
+        self.db.execute("SELECT cost FROM reference_costs LIMIT 0")
         self.db.execute("SELECT code FROM removed_products LIMIT 0")
         self.db.execute("""SELECT codigo,categoria,marca,modelo,color,talla,precio,
                            copias,variante,active,print_issue FROM productos LIMIT 0""")

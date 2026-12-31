@@ -4,21 +4,32 @@ Una ficha identifica una variante mediante su código oficial. Las copias indica
 
 ```mermaid
 erDiagram
-    productos ||--o{ movimientos : registra
+    product_identities ||--o| productos : vigente
+    product_identities ||--o{ movimientos : registra
+    product_identities ||--o{ sale_items : vende
+    product_identities ||--o{ sale_return_items : devuelve
+    product_identities ||--o{ purchase_allocations : compra
+    product_identities ||--o{ stock_lines : importa
+    product_identities ||--o{ physical_counts : cuenta
+    product_identities ||--o| reference_costs : valora
+    product_identities {
+        varchar product_id PK
+        varchar codigo
+        text snapshot
+        text started
+        text retired
+    }
     productos {
+        varchar product_id FK
         varchar codigo UK
+        text variante UK
         boolean active
-        boolean print_issue
     }
     movimientos {
         bigint id PK
-        varchar codigo FK
-        varchar kind
-        int quantity
+        varchar product_id FK
+        varchar codigo
         int balance
-        varchar reason
-        varchar request_key
-        timestamptz created_at
     }
 ```
 
@@ -33,7 +44,7 @@ INITIAL_STOCK solo puede abrir el kardex. ADJUSTMENT_IN y RETURN_IN suman. ADJUS
 
 El orden del kardex sigue el id de inserción. Las fechas se guardan en UTC. Las escrituras deben pasar por la aplicación. Las restricciones SQL cubren claves, cantidades y límites, mientras que el cálculo entre filas depende del caso de uso. Una corrección requiere otro movimiento.
 
-SQLite conserva user_version 2 del catálogo y registra la revisión 2 en inventory_schema al iniciar la API. Requiere SQLite 3.35 o posterior por RETURNING. PostgreSQL requiere alembic upgrade head hasta 0006. El downgrade elimina el historial y solo debe ensayarse sobre bases desechables. La herramienta migrate_catalog transfiere fichas y excluye movimientos y compras. Nunca cambiar de motor sin conciliar existencias y conservar respaldos.
+SQLite conserva user_version 2 del catálogo y registra la revisión 2 en inventory_schema al iniciar la API. Requiere SQLite 3.35 o posterior por RETURNING. PostgreSQL requiere alembic upgrade head hasta 0008. El downgrade elimina el historial y solo debe ensayarse sobre bases desechables. La herramienta migrate_catalog transfiere fichas y excluye movimientos y compras. Nunca cambiar de motor sin conciliar existencias y conservar respaldos.
 
 ## Apertura de La Molina
 
@@ -46,13 +57,13 @@ SQLite conserva user_version 2 del catálogo y registra la revisión 2 en invent
 
 El identificador del lote se deriva de filas ordenadas, modo, sede y fecha. El índice parcial por código impide abrir dos veces aunque se cambie de archivo. Una apertura positiva genera INITIAL_STOCK. Una apertura en cero se registra sin fabricar movimiento. El conteo posterior guarda el valor observado y ajusta únicamente la diferencia. La reversión registra el motivo y una salida compensatoria si el último movimiento sigue siendo el de apertura para todo el lote. Conserva las fichas y la reserva del código. Regulariza mediante conteo después de una reversión.
 
-En Inventario → Importación → Lotes importados, revisa los códigos antes de revertir. Se mantienen las fichas preexistentes y pasan a Eliminados las altas identificadas del lote. El sistema bloquea la reversión completa si detecta conflictos, incluidos movimientos posteriores, o cambios y referencias adicionales en las altas. Los lotes antiguos de solo catálogo sin información de altas quedan bloqueados. Para aperturas antiguas se compensa la entrada conservando las fichas. El importador Excel de Productos registra solo las altas nuevas desde esta revisión. Los archivos anteriores sin registro de lote requieren selección manual.
+En Inventario → Importación → Lotes importados, revisa los códigos antes de revertir. Se mantienen las fichas preexistentes y se retiran definitivamente las altas identificadas del lote. El sistema bloquea la reversión completa si detecta conflictos, incluidos movimientos posteriores, o cambios y referencias adicionales en las altas. Los lotes antiguos de solo catálogo sin información de altas quedan bloqueados. Para aperturas antiguas se compensa la entrada conservando las fichas. El importador Excel de Productos registra solo las altas nuevas desde esta revisión. Los archivos anteriores sin registro de lote requieren selección manual.
 
 ## Baja de productos
 
-En Productos, selecciona hasta 500 fichas. Una ficha sin referencias se borra definitivamente. Con historial se conserva fuera del catálogo activo. La búsqueda conservadora en documentos JSON puede reservar una ficha por una coincidencia indirecta. Con stock se exige motivo y aceptación de la salida. Para varias fichas con alguna existencia escribe ELIMINAR. El valor usa costo unitario conocido, con prioridad para la compra confirmada más reciente sobre la apertura. Las unidades sin costo se informan aparte.
+En Productos, selecciona hasta 500 fichas. Una ficha sin referencias se borra definitivamente. Con historial se conserva fuera del catálogo activo. Las referencias documentales pueden exigir conservar una instantánea histórica. Con stock se exige motivo y aceptación de la salida. Para varias fichas con alguna existencia escribe ELIMINAR. El valor usa la referencia manual si está definida. En su ausencia se consulta la última compra confirmada y luego la apertura. Las unidades sin costo se informan aparte.
 
-La confirmación vuelve a revisar el estado bajo bloqueo y registra la baja completa en una transacción. El Kardex conserva el motivo y el identificador de baja. Cancelar antes de confirmar no registra nada. Restaurar desde Eliminados reactiva la ficha sin recuperar saldo. Archivar sigue requiriendo saldo cero.
+La confirmación vuelve a revisar el estado bajo bloqueo y registra la baja completa en una transacción. El Kardex conserva el motivo y el identificador de baja. Cancelar antes de confirmar no registra nada. Eliminar libera el código y la variante. Retira las etiquetas físicas anteriores antes de volver a usarlos. Archivar sigue requiriendo saldo cero.
 
 ```mermaid
 flowchart LR
@@ -70,3 +81,13 @@ flowchart LR
  Kardex --> Saldo
  Etiquetas --> Impresora
 ```
+
+## Alta integrada y Excel · fase 6.7
+
+En Productos → Registrar montura, indica el costo si se conoce y la cantidad inicial. Una cantidad positiva genera INITIAL_STOCK. Cero no crea un movimiento ficticio. En Edición, pasar de cinco a ocho unidades genera una entrada de tres con motivo obligatorio. Si cambió el saldo desde que se abrió el formulario, vuelve a cargar la ficha.
+
+En Productos → Importar Excel selecciona la modalidad antes de cargar el archivo. Solo catálogo omite las cantidades y costos. Catálogo y stock inicial toma STOCK como unidades físicas, UPCOMPRA como costo unitario y PVENTA como venta. TOTAL COSTO solo se contrasta con el producto de cantidad y costo. Si la categoría no se identifica en la descripción, complétala durante la revisión. Las copias se leen de COPIAS o CANT. y en su ausencia se propone una. Igualarlas a la cantidad es opcional para cifras de 1 a 500.
+
+Para dos libros, activa el segundo archivo de La Molina. Sus cantidades sustituyen las del maestro y los códigos sin saldo quedan pendientes. Revisa la fecha de corte y los conflictos. Repetir el mismo lote con igual sede, fecha y modalidad devuelve su comprobante. Cambiar la fecha no permite una segunda apertura. Para saldos posteriores usa el conteo físico.
+
+Inventario filtra las fichas activas antes de paginar, incluso con saldo cero. La opción Restaurar pertenece a las fichas archivadas. Las bajas anteriores se distinguen por removed_products. Las fichas inactivas sin esa evidencia permanecen archivadas.

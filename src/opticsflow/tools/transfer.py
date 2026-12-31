@@ -16,7 +16,7 @@ from ..infrastructure.database.models import Base
 def verify(conn):
     invalid = conn.execute(
         sa.text("""WITH chain AS (
-      SELECT balance,kind,quantity,lag(balance,1,0) OVER (PARTITION BY codigo ORDER BY id) prev
+      SELECT balance,kind,quantity,lag(balance,1,0) OVER (PARTITION BY product_id ORDER BY id) prev
       FROM movimientos)
       SELECT count(*) FROM chain WHERE balance<>prev+CASE WHEN kind IN ('SALE','ADJUSTMENT_OUT','RETURN_OUT')
       THEN -quantity ELSE quantity END""")
@@ -25,8 +25,8 @@ def verify(conn):
         raise ValueError("Saldos inconsistentes")
     return dict(
         conn.execute(
-            sa.text("""SELECT codigo,balance FROM movimientos
-      WHERE id IN (SELECT max(id) FROM movimientos GROUP BY codigo)""")
+            sa.text("""SELECT product_id,balance FROM movimientos
+      WHERE id IN (SELECT max(id) FROM movimientos GROUP BY product_id)""")
         ).all()
     )
 
@@ -53,7 +53,7 @@ def transfer(path, engine, apply=False):
         )
         if unknown:
             raise ValueError("Hay tablas sin correspondencia")
-        if dst.scalar(sa.text("SELECT version_num FROM alembic_version")) != "0006":
+        if dst.scalar(sa.text("SELECT version_num FROM alembic_version")) != "0008":
             raise ValueError("Comprueba Alembic")
         dst.execute(sa.text("SET LOCAL lock_timeout='5s'"))
         dst.execute(
@@ -70,7 +70,7 @@ def transfer(path, engine, apply=False):
                     "stock_batches",
                     "physical_counts",
                     "sale_notes",
-                    "return_reasons","removal_receipts","removed_products",
+                    "return_reasons","removal_receipts","removed_products","reference_costs",
                 }:
                     continue
                 raise ValueError("Falta tabla de origen")
@@ -109,7 +109,7 @@ def transfer(path, engine, apply=False):
                 dst.execute(sa.text(f"ALTER TABLE {name} ALTER COLUMN id RESTART WITH {next_id}"))
         source = dict(
             db.execute(
-                "SELECT codigo,balance FROM movimientos WHERE id IN (SELECT max(id) FROM movimientos GROUP BY codigo)"
+                "SELECT product_id,balance FROM movimientos WHERE id IN (SELECT max(id) FROM movimientos GROUP BY product_id)"
             )
         )
         if verify(dst) != source:

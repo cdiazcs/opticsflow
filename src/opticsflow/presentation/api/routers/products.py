@@ -1,10 +1,12 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from ....application import removals
 from ....application.catalog import cambiar_estado, guardar_ficha, manage, obtener
+from ....domain.economics import metrics
 from ....domain.exceptions import ProductStateError
 from ....infrastructure.printing.renderer import aviso_impresion
 from ..dependencies import Repo
@@ -12,10 +14,10 @@ from ..exception_handlers import failure
 from ..schemas import (
     CatalogQuery,
     Input,
-    ProductCreate,
     ProductListResponse,
     ProductResponse,
     ProductUpdate,
+    Registration,
 )
 
 router = APIRouter(prefix="/products", tags=["Products"])
@@ -29,7 +31,7 @@ def listing(repo: Repo, query: Annotated[CatalogQuery, Query()]):
         q=query.q,
         categoria=query.categoria,
         marca=query.marca,
-        active={"active": True, "inactive": False, "deleted": "deleted", "all": None}[query.status],
+        active={"active": True, "inactive": False, "all": None}[query.status],
         sort=query.sort,
         order=query.order,
         limit=page_size,
@@ -52,8 +54,8 @@ def detail(code: str, repo: Repo):
 
 
 @router.post("", response_model=ProductResponse, status_code=201, summary="Registrar una variante")
-def create(data: ProductCreate, repo: Repo, response: Response):
-    row = guardar_ficha(repo, data.model_dump())
+def create(data: Registration, repo: Repo, response: Response):
+    row = guardar_ficha(repo, data.model_dump(exclude_none=True))
     response.headers["Location"] = "/api/v1/products/" + row["codigo"]
     return with_warning(row)
 
@@ -78,7 +80,13 @@ def restore(code: str, repo: Repo):
 
 
 def with_warning(row):
-    return dict(row, print_warning=aviso_impresion(row))
+    state = "ACTIVE" if row["active"] else "ARCHIVED"
+    return dict(
+        row,
+        state=state,
+        **metrics(row["precio"], row.get("cost"), row.get("stock", 0)),
+        print_warning=aviso_impresion(row),
+    )
 
 
 class Selection(BaseModel):
@@ -97,14 +105,12 @@ def manage_products(data: Selection, repo: Repo):
     return {"processed": len(set(data.codes))}
 
 
-from uuid import UUID
-
-
 class Review(Input):
     codes: list[str] = Field(min_length=1, max_length=500)
 
 
 class RemovalItem(Input):
+    product_id:str
     code: str
     brand: str
     model: str

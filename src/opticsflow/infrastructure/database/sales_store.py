@@ -204,13 +204,14 @@ class SalesStore(PurchaseStore):
                 )
             },
         }[dimension]
+        identity = ", i.product_id" if dimension == "code" else ""
         return self._query(
-            f"""SELECT {group} AS label,SUM(i.quantity-i.returned) AS units,
+            f"""SELECT {group} AS label{identity},SUM(i.quantity-i.returned) AS units,
             SUM(i.net-i.refund) AS revenue,SUM(i.cost*(i.quantity-i.returned)) AS costs,
             COUNT(CASE WHEN (i.cost IS NULL OR s.tax IS NULL) AND i.quantity>i.returned THEN 1 END) AS missing
             FROM sales s JOIN sale_items i ON i.sale_id=s.id
             WHERE s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {where}
-            GROUP BY {group}""",
+            GROUP BY {group}{identity}""",
             **params,
         )
 
@@ -229,36 +230,36 @@ class SalesStore(PurchaseStore):
         params.update({k: q[k] for k in ("d30", "d60", "d90", "start", "end", "lo", "hi")})
         return self._query(
             f"""WITH events AS (
-            SELECT codigo,id,created_at,balance,kind,{self.movement_day} AS event_day,
-            LEAD({self.movement_day},1,:hi) OVER(PARTITION BY codigo ORDER BY id) AS next_day,
-            LEAD(created_at) OVER(PARTITION BY codigo ORDER BY id) AS next_at,
-            ROW_NUMBER() OVER(PARTITION BY codigo ORDER BY id DESC) AS rn
+            SELECT product_id,id,created_at,balance,kind,{self.movement_day} AS event_day,
+            LEAD({self.movement_day},1,:hi) OVER(PARTITION BY product_id ORDER BY id) AS next_day,
+            LEAD(created_at) OVER(PARTITION BY product_id ORDER BY id) AS next_at,
+            ROW_NUMBER() OVER(PARTITION BY product_id ORDER BY id DESC) AS rn
             FROM movimientos), stock AS (
-            SELECT codigo,MAX(CASE WHEN rn=1 THEN balance END) AS stock,
+            SELECT product_id,MAX(CASE WHEN rn=1 THEN balance END) AS stock,
             MIN(CASE WHEN kind IN ('INITIAL_STOCK','PURCHASE','ADJUSTMENT_IN','RETURN_IN') THEN created_at END) AS first_in,
             MAX(created_at) AS last_move,MAX(CASE WHEN balance=0 THEN COALESCE(next_at,created_at) END) AS last_zero,
             SUM(CASE WHEN next_day>:lo AND event_day<:hi THEN balance *
                 ((CASE WHEN next_day>:hi THEN :hi ELSE next_day END) -
                 (CASE WHEN event_day<:lo THEN :lo ELSE event_day END)) ELSE 0 END) AS stock_days
-            FROM events GROUP BY codigo), demand AS (
-            SELECT i.code, MAX(s.issued) AS last_sale,
+            FROM events GROUP BY product_id), demand AS (
+            SELECT i.product_id, MAX(s.issued) AS last_sale,
             SUM(CASE WHEN s.issued>=:d30 THEN i.quantity-i.returned ELSE 0 END) AS u30,
             SUM(CASE WHEN s.issued>=:d60 THEN i.quantity-i.returned ELSE 0 END) AS u60,
             SUM(CASE WHEN s.issued>=:d90 THEN i.quantity-i.returned ELSE 0 END) AS u90,
             SUM(CASE WHEN s.issued>=:start THEN i.quantity-i.returned ELSE 0 END) AS units,
             COUNT(DISTINCT CASE WHEN s.issued>=:start AND i.quantity>i.returned THEN s.issued END) AS selling_days
             FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.issued<=:end AND
-            s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {cond} GROUP BY i.code),
-            bought AS (SELECT a.code,t.name AS supplier,b.material,b.base,b.quantity,
-            ROW_NUMBER() OVER(PARTITION BY a.code ORDER BY h.issued DESC,h.registered DESC,b.line_no DESC) AS rn
+            s.status IN ('CONFIRMED','RETURNED','PARTIALLY_RETURNED') AND {cond} GROUP BY i.product_id),
+            bought AS (SELECT a.product_id,t.name AS supplier,b.material,b.base,b.quantity,
+            ROW_NUMBER() OVER(PARTITION BY a.product_id ORDER BY h.issued DESC,h.registered DESC,b.line_no DESC) AS rn
             FROM purchase_allocations a JOIN purchase_items b ON a.item_id=b.id JOIN purchases h ON b.purchase_id=h.id
             JOIN suppliers t ON t.id=h.supplier_id WHERE h.status='CONFIRMED')
-            SELECT p.codigo AS code,p.marca AS brand,p.modelo AS model,p.color,p.talla AS size,
-            p.categoria AS category,p.precio AS price,COALESCE(k.stock,(SELECT l.quantity FROM stock_lines l WHERE l.code=p.codigo AND l.quantity IS NOT NULL)) AS stock,
-            (SELECT l.cost FROM stock_lines l JOIN stock_batches h ON h.id=l.batch WHERE l.code=p.codigo AND l.cost IS NOT NULL AND h.reversal IS NULL ORDER BY h.cutoff DESC,h.created DESC LIMIT 1) AS opening_cost,k.first_in,k.last_move,k.last_zero,k.stock_days,
+            SELECT rc.code AS override_code,rc.cost AS override_cost,p.codigo AS code,p.marca AS brand,p.modelo AS model,p.color,p.talla AS size,
+            p.categoria AS category,p.precio AS price,COALESCE(k.stock,(SELECT l.quantity FROM stock_lines l WHERE l.product_id=p.product_id AND l.quantity IS NOT NULL)) AS stock,
+            (SELECT l.cost FROM stock_lines l JOIN stock_batches h ON h.id=l.batch WHERE l.product_id=p.product_id AND l.cost IS NOT NULL AND h.reversal IS NULL ORDER BY h.cutoff DESC,h.created DESC LIMIT 1) AS opening_cost,k.first_in,k.last_move,k.last_zero,k.stock_days,
             d.last_sale,d.u30,d.u60,d.u90,d.units,d.selling_days,b.supplier,b.material,b.base,b.quantity
-            FROM productos p LEFT JOIN stock k ON k.codigo=p.codigo LEFT JOIN demand d ON d.code=p.codigo
-            LEFT JOIN bought b ON b.code=p.codigo AND b.rn=1 WHERE p.active AND {" AND ".join(attrs) or "1=1"}
+            FROM productos p LEFT JOIN reference_costs rc ON rc.product_id=p.product_id LEFT JOIN stock k ON k.product_id=p.product_id LEFT JOIN demand d ON d.product_id=p.product_id
+            LEFT JOIN bought b ON b.product_id=p.product_id AND b.rn=1 WHERE p.active AND {" AND ".join(attrs) or "1=1"}
             ORDER BY p.codigo""",
             **params,
         )

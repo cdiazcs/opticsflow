@@ -41,13 +41,13 @@ def inspect_sale(repo, data, operational):
         return prior["id"], head, items
     products = {p["codigo"]: p for p in repo.candidates([i["code"] for i in items], [])}
     for item in items:
-        row = products.get(item["code"])
+        row = products.get(item["code"]) if operational else repo.historical(item["code"],str(head["issued"]))
         if not row:
             raise ProductNotFoundError()
         if operational and not row["active"]:
             raise SaleConflict("La variante está desactivada.")
         item.update(
-            brand=row["marca"],
+            product_id=row["product_id"],brand=row["marca"],
             model=row["modelo"],
             category=row["categoria"],
             color=row["color"],
@@ -114,7 +114,8 @@ def confirm_locked(repo, uid):
     if sale["source"] != "OPERATIONAL":
         raise SaleConflict("El historial no modifica stock.")
     for item in sale["items"]:
-        obtener(repo, item["code"], active_only=True)
+        if obtener(repo,item["code"],active_only=True)["product_id"]!=item["product_id"]:
+            raise SaleConflict("La variante de la venta fue retirada.")
         opening = repo.opening(item["code"])
         if opening and (sale["issued"] <= opening["cutoff"] or sale["branch"] != opening["branch"]):
             raise SaleConflict(
@@ -169,6 +170,11 @@ def reverse(repo, uid, request=None, reason=""):
             row = lines.get(part["code"])
             if not row or row["returned"] + part["quantity"] > row["quantity"]:
                 raise SaleConflict("La cantidad supera el saldo vendido.")
+            part["product_id"]=row["product_id"]
+            if part["restock"]:
+                current=repo.get(part["code"])
+                if not current or current["product_id"]!=row["product_id"]:
+                    raise SaleConflict("Ficha retirada. Registra la devolución sin reponer stock.")
             row["returned"] += part["quantity"]
             target = refund(row["net"], row["quantity"], row["returned"])
             part["amount"] = target - row["refund"]

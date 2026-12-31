@@ -3,7 +3,7 @@ import { Export } from "./analytics/reports";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { History, Plus, Boxes } from "lucide-react";
-import { request, useRead, useSave, notify, type Product } from "../api";
+import { money, request, useRead, useSave, notify, type Product } from "../api";
 import { Empty, ErrorBox, Heading, Load, Modal, Pager } from "../components/ui";
 const kinds = {
   INITIAL_STOCK: "Inventario inicial",
@@ -24,7 +24,12 @@ export type Movement = {
 type Stock = Pick<
   Product,
   "codigo" | "marca" | "modelo" | "color" | "talla" | "active"
-> & { balance: number };
+> & {
+  balance: number;
+  cost: number | null;
+  investment: string | null;
+  potential: string;
+};
 export function Movements({ rows }: { rows: Movement[] }) {
   return rows.length ? (
     <div className="scroll">
@@ -148,6 +153,21 @@ function Move({
   );
 }
 export function Inventory({ history = false }: { history?: boolean }) {
+  const options = [
+    "Marca",
+    "Modelo",
+    "Color",
+    "Talla",
+    "Stock",
+    "Costo unitario",
+    "Costo total",
+    "Venta potencial",
+  ];
+  const [columns, setColumns] = useState<string[]>(
+    () =>
+      JSON.parse(localStorage.getItem("inventoryColumns") || "null") ?? options,
+  );
+
   const [params, set] = useSearchParams();
   const [initial, kind] = useState("INITIAL_STOCK");
   const [code, move] = useState<string | null>(null);
@@ -215,6 +235,30 @@ export function Inventory({ history = false }: { history?: boolean }) {
         </div>
       )}
       <section className="panel">
+        {!history && (
+          <details>
+            <summary>Columnas</summary>
+            {options.map((k) => (
+              <label className="mr-3" key={k}>
+                <input
+                  type="checkbox"
+                  checked={columns.includes(k)}
+                  onChange={() => {
+                    const next = columns.includes(k)
+                      ? columns.filter((c) => c !== k)
+                      : [...columns, k];
+                    setColumns(next);
+                    localStorage.setItem(
+                      "inventoryColumns",
+                      JSON.stringify(next),
+                    );
+                  }}
+                />
+                {k}
+              </label>
+            ))}
+          </details>
+        )}
         <form
           className="actions mb-5"
           onSubmit={(e) => {
@@ -249,11 +293,9 @@ export function Inventory({ history = false }: { history?: boolean }) {
             <table>
               <thead>
                 <tr>
-                  {["Código", "Variante", "Estado", "Unidades", "Acciones"].map(
-                    (k) => (
-                      <th key={k}>{k}</th>
-                    ),
-                  )}
+                  {["Código", ...columns, "Acciones"].map((k) => (
+                    <th key={k}>{k}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -264,14 +306,30 @@ export function Inventory({ history = false }: { history?: boolean }) {
                         {r.codigo}
                       </Link>
                     </td>
-                    <td>
-                      {r.marca} {r.modelo}
-                      <small>
-                        {r.color} {r.talla}
-                      </small>
-                    </td>
-                    <td>{r.active ? "Activo" : "Desactivado"}</td>
-                    <td>{r.balance}</td>
+                    {columns.map((k) => (
+                      <td key={k}>
+                        {
+                          (
+                            {
+                              Marca: r.marca,
+                              Modelo: r.modelo,
+                              Color: r.color,
+                              Talla: r.talla,
+                              Stock: r.balance,
+                              "Costo unitario":
+                                r.cost == null
+                                  ? "—"
+                                  : money(String(r.cost / 100)),
+                              "Costo total":
+                                r.investment == null
+                                  ? "—"
+                                  : money(r.investment),
+                              "Venta potencial": money(r.potential),
+                            } as Record<string, string | number>
+                          )[k]
+                        }
+                      </td>
+                    ))}
                     <td>
                       <div className="actions">
                         <button

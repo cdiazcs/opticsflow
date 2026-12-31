@@ -1,3 +1,4 @@
+import { estimate } from "./economics";
 import { Removal } from "./removal";
 import { useState } from "react";
 import {
@@ -6,7 +7,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -59,7 +60,7 @@ export function ProductTable({
   clear?: () => void;
 }) {
   const [params, set] = useSearchParams();
-  const extras = ["Color", "Talla", "Costo", "Stock"];
+  const extras = ["Color", "Talla", "Costo", "Ganancia", "Margen", "Stock"];
   const [columns, configure] = useState<string[]>(
     () =>
       JSON.parse(localStorage.getItem("productColumns") || "null") || extras,
@@ -122,7 +123,6 @@ export function ProductTable({
           <button
             className="danger"
             title="Eliminar producto"
-            disabled={p.deleted}
             onClick={() => remove([p.codigo])}
           >
             <Trash2 />
@@ -177,15 +177,14 @@ export function ProductTable({
                 {labels[action]} selección
               </button>
             ))}
-          {Object.keys(copies).length > 0 &&
-            query.get("status") !== "deleted" && (
-              <button
-                className="danger"
-                onClick={() => remove(Object.keys(copies))}
-              >
-                Eliminar selección
-              </button>
-            )}
+          {Object.keys(copies).length > 0 && (
+            <button
+              className="danger"
+              onClick={() => remove(Object.keys(copies))}
+            >
+              Eliminar selección
+            </button>
+          )}
         </div>
       )}
       {removing && (
@@ -195,7 +194,13 @@ export function ProductTable({
           done={() => {
             remove(undefined);
             clear?.();
-            notify("Eliminación completada");
+            notify(
+              removing.length === 1
+                ? "Producto eliminado correctamente. El código " +
+                    removing[0] +
+                    " está disponible nuevamente."
+                : "Códigos liberados · " + removing.join(", "),
+            );
           }}
         />
       )}
@@ -254,10 +259,9 @@ export function ProductTable({
                 change("status", e.target.value);
               }}
             >
-              <option value="all">Todos los estados</option>
+              <option value="all">Activos y archivados</option>
               <option value="active">Activos</option>
               <option value="inactive">Archivados</option>
-              <option value="deleted">Eliminados</option>
             </select>
           </>
         )}
@@ -300,7 +304,7 @@ export function ProductTable({
                         }}
                       >
                         {k === "precio"
-                          ? "Precio"
+                          ? "Venta unitaria"
                           : fields[k as keyof typeof fields]}
                         {params.get("sort") === k ? (
                           params.get("order") === "desc" ? (
@@ -314,7 +318,16 @@ export function ProductTable({
                       </button>
                     </th>
                   ))}
-                  {!printing && columns.map((k) => <th key={k}>{k}</th>)}
+                  {!printing &&
+                    columns.map((k) => (
+                      <th key={k}>
+                        {k === "Costo"
+                          ? "Costo unitario"
+                          : k === "Ganancia"
+                            ? "Ganancia unitaria"
+                            : k}
+                      </th>
+                    ))}
                   <th>Impresión</th>
                   {!printing && (
                     <>
@@ -361,11 +374,19 @@ export function ProductTable({
                             ? p.cost == null
                               ? "—"
                               : money(String(p.cost / 100))
-                            : k === "Stock"
-                              ? p.stock
-                              : k === "Color"
-                                ? p.color
-                                : p.talla}
+                            : k === "Ganancia"
+                              ? p.profit == null
+                                ? "—"
+                                : money(p.profit)
+                              : k === "Margen"
+                                ? p.margin == null
+                                  ? "—"
+                                  : p.margin + " %"
+                                : k === "Stock"
+                                  ? p.stock
+                                  : k === "Color"
+                                    ? p.color
+                                    : p.talla}
                         </td>
                       ))}
                     <td>
@@ -384,11 +405,7 @@ export function ProductTable({
                     {!printing && (
                       <td>
                         <span className={p.active ? "badge" : "badge off"}>
-                          {p.deleted
-                            ? "Eliminado"
-                            : p.active
-                              ? "Activo"
-                              : "Archivado"}
+                          {p.active ? "Activo" : "Archivado"}
                         </span>
                       </td>
                     )}
@@ -475,12 +492,7 @@ export function Detail() {
     <>
       <Heading
         title={p.marca + " " + p.modelo}
-        sub={
-          "Código " +
-          p.codigo +
-          " · " +
-          (p.deleted ? "Eliminado" : p.active ? "Activo" : "Archivado")
-        }
+        sub={"Código " + p.codigo + " · " + (p.active ? "Activo" : "Archivado")}
       >
         <Link className="btn" to={"/products/new?from=" + code}>
           <Copy />
@@ -511,6 +523,20 @@ export function Detail() {
               <dd>{k === "precio" ? money(p.precio) : p[k] || "—"}</dd>
             </div>
           ))}
+          <div>
+            <dt>Stock actual</dt>
+            <dd>{p.stock}</dd>
+          </div>
+          <div>
+            <dt>Costo unitario</dt>
+            <dd>
+              {p.cost == null ? "Desconocido" : money(String(p.cost / 100))}
+            </dd>
+          </div>
+          <div>
+            <dt>Margen bruto</dt>
+            <dd>{p.margin == null ? "—" : p.margin + " %"}</dd>
+          </div>
         </dl>
         <p className={p.print_warning ? "error" : "badge"}>
           {p.print_warning || "Impresión compatible"}
@@ -548,6 +574,11 @@ const schema = z.object({
   talla: z.string(),
   precio: required,
   copias: required,
+  unit_cost: z.string(),
+  quantity: z
+    .string()
+    .regex(/^\d{1,9}$/, "Ingresa una cantidad entera de 0 a 999999999"),
+  reason: z.string(),
 });
 type Form = z.infer<typeof schema>;
 export function Editor({ edit = false }: { edit?: boolean }) {
@@ -578,30 +609,63 @@ function ProductForm({
   edit?: boolean;
 }) {
   const navigate = useNavigate();
+  const [initialStock] = useState(product?.stock ?? 0);
   const defaults = Object.fromEntries(
     keys.map((k) => [k, String(product?.[k] ?? (k === "copias" ? 1 : ""))]),
   );
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, dirtyFields, isDirty },
   } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { ...defaults, codigo: edit ? product?.codigo : "" },
+    defaultValues: {
+      ...defaults,
+      unit_cost: product?.cost == null ? "" : (product.cost / 100).toFixed(2),
+      quantity: String(edit ? initialStock : 0),
+      reason: "",
+      codigo: edit ? product?.codigo : "",
+    },
   });
+  const [price, cost, quantity, reason] = useWatch({
+    control,
+    name: ["precio", "unit_cost", "quantity", "reason"],
+  });
+  const metrics = estimate(price ?? "", cost ?? "", quantity ?? "");
+  const adjust = edit && Number(quantity) !== initialStock;
   const save = useSave(
-    (data: Form) =>
-      edit
-        ? request<Product>(
-            "/products/" + data.codigo,
-            Object.fromEntries(
-              keys
-                .filter((k) => k !== "codigo" && dirtyFields[k])
-                .map((k) => [k, data[k]]),
-            ),
-            "PATCH",
-          )
-        : request<Product>("/products", data),
+    (data: Form) => {
+      const { quantity, unit_cost, reason, ...commercial } = data;
+      if (!edit)
+        return request<Product>("/products", {
+          ...commercial,
+          initial_quantity: Number(quantity),
+          ...(unit_cost.trim() ? { unit_cost } : {}),
+        });
+      const changes = Object.fromEntries(
+        keys
+          .filter((k) => k !== "codigo" && dirtyFields[k])
+          .map((k) => [k, data[k]]),
+      );
+      return request<Product>(
+        "/products/" + data.codigo,
+        {
+          ...changes,
+          ...(dirtyFields.unit_cost
+            ? { unit_cost: unit_cost.trim() || null }
+            : {}),
+          ...(adjust
+            ? {
+                physical_quantity: Number(quantity),
+                expected_stock: initialStock,
+                reason,
+              }
+            : {}),
+        },
+        "PATCH",
+      );
+    },
     (p) => {
       notify("Producto guardado");
       navigate("/products/" + p.codigo);
@@ -620,32 +684,84 @@ function ProductForm({
         sub="Usa el código oficial de ocho dígitos, incluidos los ceros iniciales."
       />
       <form
-        className="panel max-w-3xl"
+        className="panel product-editor"
         onSubmit={handleSubmit((v) => save.mutate(v))}
       >
-        <h2>Ficha comercial</h2>
+        <h2>Información del producto</h2>
         <div className="formgrid">
-          {keys.map((k) => (
-            <label key={k}>
-              {fields[k]}
-              {["talla", "color"].includes(k) ? " (opcional)" : ""}
-              <input
-                {...register(k)}
-                readOnly={edit && k === "codigo"}
-                inputMode={
-                  k === "codigo" || k === "copias"
-                    ? "numeric"
-                    : k === "precio"
-                      ? "decimal"
-                      : "text"
-                }
-              />
-              {errors[k] && (
-                <small className="warn">{errors[k]?.message}</small>
-              )}
+          {keys
+            .filter((k) => k !== "precio" && k !== "copias")
+            .map((k) => (
+              <label key={k}>
+                {fields[k]}
+                {["talla", "color"].includes(k) ? " (opcional)" : ""}
+                <input
+                  {...register(k)}
+                  readOnly={edit && k === "codigo"}
+                  inputMode={k === "codigo" ? "numeric" : "text"}
+                />
+                {errors[k] && (
+                  <small className="warn">{errors[k]?.message}</small>
+                )}
+              </label>
+            ))}
+        </div>
+        <h2>Información económica</h2>
+        <div className="formgrid">
+          <label>
+            Precio de costo unitario (S/)
+            <input
+              inputMode="decimal"
+              placeholder="Desconocido"
+              {...register("unit_cost")}
+            />
+          </label>
+          <label>
+            Precio de venta unitario (S/)
+            <input inputMode="decimal" {...register("precio")} />
+            <small className="warn">{errors.precio?.message}</small>
+          </label>
+        </div>
+        <h2>
+          {edit
+            ? "Inventario · Stock actual " + initialStock
+            : "Inventario inicial"}
+        </h2>
+        <div className="formgrid">
+          <label>
+            {edit ? "Nuevo stock físico" : "Cantidad inicial"}
+            <input inputMode="numeric" {...register("quantity")} />
+            <small className="warn">{errors.quantity?.message}</small>
+          </label>
+          {adjust && (
+            <label>
+              Motivo del ajuste (
+              {Number(quantity) - Number(initialStock) > 0 ? "+" : ""}
+              {Number(quantity) - Number(initialStock)})
+              <input required maxLength={160} {...register("reason")} />
             </label>
+          )}
+        </div>
+        <div className="economic-cards">
+          {Object.entries({
+            "Ganancia unitaria": metrics.profit,
+            "Margen bruto": metrics.margin,
+            Inversión: metrics.investment,
+            "Venta potencial": metrics.potential,
+            "Ganancia total potencial": metrics.totalProfit,
+          }).map(([title, value]) => (
+            <div key={title}>
+              {title}
+              <strong>{value}</strong>
+            </div>
           ))}
         </div>
+        <h2>Impresión de etiquetas</h2>
+        <label>
+          Copias de etiqueta
+          <input className="ml-3" inputMode="numeric" {...register("copias")} />
+          <small className="warn">{errors.copias?.message}</small>
+        </label>
         <ErrorBox error={save.error} />
         <div className="actions justify-end">
           <Link className="btn" to="/products">
@@ -653,7 +769,11 @@ function ProductForm({
           </Link>
           <button
             className="primary"
-            disabled={save.isPending || (edit && !isDirty)}
+            disabled={
+              save.isPending ||
+              (edit && !isDirty) ||
+              (adjust && !reason?.trim())
+            }
           >
             Guardar producto
           </button>

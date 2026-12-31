@@ -35,7 +35,7 @@ def values(product: Product) -> dict:
 
 def product(row: Row) -> Product:
     data = {k: str(getattr(row, k)) for k in FIELDS}
-    return dict(data, variante=clave_variante(data), active=row.active)
+    return dict(data, product_id=row.product_id,variante=clave_variante(data), active=row.active)
 
 
 class SQLAlchemyProductRepository(Ledger):
@@ -77,7 +77,7 @@ class SQLAlchemyProductRepository(Ledger):
 
     def ready(self):
         revision = self.session.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0006":
+        if revision != "0008":
             raise RepositoryError()
         self.session.execute(select(Row).limit(0))
         self.session.execute(text("SELECT balance FROM movimientos LIMIT 0"))
@@ -111,7 +111,7 @@ class SQLAlchemyProductRepository(Ledger):
     def insert_many(self, products):
         if products:
             self.session.execute(
-                insert(Row), [dict(values(p), active=bool(p.get("active", True))) for p in products]
+                insert(Row), [dict(values(p),product_id=self.register_identity(p), active=bool(p.get("active", True))) for p in products]
             )
 
     def update(self, producto: Product, variante: str):
@@ -142,12 +142,9 @@ class SQLAlchemyProductRepository(Ledger):
             filters.append(Row.categoria == clean(categoria))
         if marca:
             filters.append(Row.marca == clean(marca))
-        if active == "deleted":
-            filters.append(text("productos.codigo IN (SELECT code FROM removed_products)"))
-        elif active is not None:
-            if not active:
-                filters.append(text("productos.codigo NOT IN (SELECT code FROM removed_products)"))
+        if active is not None:
             filters.append(Row.active.is_(active))
+
         query = (
             select(Row).where(*filters).order_by(col.desc() if order == "desc" else col, Row.codigo)
         )

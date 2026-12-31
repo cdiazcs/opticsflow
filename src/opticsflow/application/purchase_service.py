@@ -38,10 +38,13 @@ def save(repo: ManagedRepository, data, uid=None):
             if len(codes) != len(set(codes)):
                 raise InvoiceError("Agrupa la cantidad por variante dentro de la línea.")
         # Sincronizar las referencias de borradores con las bajas de fichas existentes.
+        bindings={}
         for code in sorted({s["code"] for item in data["items"] for s in item["allocations"]}):
             row = repo.get(code)
+            bindings[code]=row["product_id"] if row else None
             if row and not row["active"]:
                 raise PurchaseConflict("Restaura la ficha antes de comprar.")
+        data["_identities"]=bindings
         return repo.save_purchase(data, serial, status, count, uid)
 
 
@@ -63,7 +66,10 @@ def transition(repo: ManagedRepository, uid, version, cancel=False):
         ids = {}
         for code, quantity in sorted(counts.items()):
             try:
-                obtener(repo, code, active_only=not cancel)
+                product=obtener(repo, code, active_only=not cancel)
+                expected=repo.purchase_identity(uid,code) if cancel else purchase.get("_identities",{}).get(code)
+                if expected!=product["product_id"] and (cancel or expected or repo.reused(code)):
+                    raise PurchaseConflict("La asignación cambió. Reconcilia el documento antes de mover stock.")
                 previous = repo.movement(code)
                 new = balance(previous["balance"] if previous else None, kind, quantity, reason)
             except ProductStateError as exc:

@@ -77,8 +77,11 @@ class PurchaseStore:
         )
         if not row:
             return None
+        document=json.loads(row["document"])
+        if not lock:
+            document.pop("_identities",None)
         return dict(
-            json.loads(row["document"]),
+            document,
             id=uid,
             version=row["version"],
             status=row["status"],
@@ -157,7 +160,7 @@ class PurchaseStore:
             for part in item["allocations"]:
                 self._insert(
                     "purchase_allocations",
-                    dict(part, item_id=iid, movement_id=movements[part["code"]]),
+                    dict(part,product_id=self.get(part["code"])["product_id"], item_id=iid, movement_id=movements[part["code"]]),
                 )
 
     def reverse_details(self, uid, movements):
@@ -175,7 +178,7 @@ class PurchaseStore:
         history = self._query(
             """SELECT DISTINCT i.sku,i.brand,a.code,p.marca FROM purchase_items i
             JOIN purchases b ON b.id=i.purchase_id JOIN purchase_allocations a ON a.item_id=i.id
-            JOIN productos p ON p.codigo=a.code WHERE b.status='CONFIRMED' AND b.supplier_id=:uid
+            JOIN productos p ON p.product_id=a.product_id WHERE b.status='CONFIRMED' AND b.supplier_id=:uid
             AND p.active""",
             uid=supplier,
         )

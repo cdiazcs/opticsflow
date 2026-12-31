@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from ....application.inventory import record
+from ....domain.economics import metrics
 from ....domain.exceptions import ProductNotFoundError, ProductStateError
 from ....domain.inventory import Kind
 from ....domain.products import validar_codigo
@@ -34,9 +35,17 @@ class Stock(Entry):
     talla: str
     active: bool
     balance: int
+    cost: int | None
+    investment: str | None = None
+    potential: str
+
+
+def valued(row):
+    return dict(row, **metrics(row["precio"], row["cost"], row["balance"]))
 
 
 class MovementView(BaseModel):
+    product_id:str
     id: int
     codigo: str
     kind: Kind
@@ -71,11 +80,13 @@ def summary(repo: Repo):
 
 @router.get("/inventory", response_model=list[Stock])
 def inventory(repo: Repo, page: int = Query(1, ge=1, le=1000000)):
-    return repo.inventory("", page, False)
+    return [valued(row) for row in repo.inventory("", page, False)]
 
 
 @router.get("/inventory/movements", response_model=list[MovementView])
-def history(repo: Repo, code: str = "", page: int = Query(1, ge=1, le=1000000)):
+def history(repo: Repo, code: str = "", product_id:UUID|None=None, page: int = Query(1, ge=1, le=1000000)):
+    if product_id:
+        return repo.historical_movements(str(product_id),page)
     if code:
         validar_codigo(code)
     return repo.inventory(code, page, True)
@@ -95,4 +106,4 @@ def stock(code: str, repo: Repo):
     result = repo.inventory(code, 1, False)
     if not result:
         raise ProductNotFoundError()
-    return result[0]
+    return valued(result[0])

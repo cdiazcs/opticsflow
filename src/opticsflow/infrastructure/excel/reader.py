@@ -60,7 +60,7 @@ def _filas(source, sheet, metadata):
             tokens=d.get('DESCRIPCION','').split()
             if len(tokens)>2 and tokens[2] in {'MUJER','HOMBRE','NIÑA','NIÑO','UNISEX'}:
                 categoria=tokens[2]
-        row = dict(zip(FIELDS,[code,categoria,d.get('MARCA',''),d.get('MODELO',''),d.get('COLOR') or d.get('CARACTERISTICA',''),d.get('TALLA',''),d.get('VENTA') or d.get('PRECIO') or d.get('PVENTA',''),d.get('CANT.') or d.get('STOCK') or '1']))
+        row = dict(zip(FIELDS,[code,categoria,d.get('MARCA',''),d.get('MODELO',''),d.get('COLOR') or d.get('CARACTERISTICA',''),d.get('TALLA',''),d.get('VENTA') or d.get('PRECIO') or d.get('PVENTA',''),d.get('COPIAS') or d.get('CANT.') or '1']))
         result.append(dict(sheet=sheet, row=num, product=row) if metadata else row)
     if not result: raise ValueError('Elige una hoja con MARCA y MODELO.')
     return result

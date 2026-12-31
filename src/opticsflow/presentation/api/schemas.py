@@ -27,7 +27,15 @@ class ProductCreate(Input):
     copias: int | str = 1
 
 
+class Registration(ProductCreate):
+    unit_cost:str|int|float|None=None
+    initial_quantity:int=Field(default=0,ge=0,le=999999999)
+
 class ProductUpdate(Input):
+    unit_cost:str|int|float|None=None
+    physical_quantity:int|None=Field(default=None,ge=0,le=999999999)
+    expected_stock:int|None=Field(default=None,ge=0,le=999999999)
+    reason:str|None=Field(default=None,max_length=160)
     model_config = ConfigDict(json_schema_extra={"examples": [{"precio": "14.50"}]})
     categoria: str | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     marca: str | SkipJsonSchema[None] = Field(default_factory=lambda: None)
@@ -39,12 +47,15 @@ class ProductUpdate(Input):
 
     @model_validator(mode="after")
     def campos(self):
-        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set if k!="unit_cost"):
             raise ValueError("Indica al menos un campo sin valores nulos.")
+        if self.physical_quantity is not None and (self.expected_stock is None or not (self.reason or "").strip()):
+            raise ValueError("Indica saldo anterior y motivo del ajuste.")
         return self
 
 
 class ProductResponse(BaseModel):
+    product_id:str
     model_config = ConfigDict(json_schema_extra={"examples": [dict(EXAMPLE, active=True)]})
     codigo: str
     categoria: str
@@ -55,7 +66,13 @@ class ProductResponse(BaseModel):
     precio: str
     copias: int
     active: bool
-    deleted: bool = False
+    stock:int=0
+    cost:int|None=None
+    state:Literal["ACTIVE","ARCHIVED"]="ACTIVE"
+    profit:str|None=None
+    margin:str|None=None
+    investment:str|None=None
+    potential:str="0.00"
     print_warning: str = ""
 
 
@@ -64,7 +81,7 @@ class CatalogQuery(BaseModel):
     q: str = Field(default="", max_length=160)
     marca: str = Field(default="", max_length=160)
     categoria: str = Field(default="", max_length=160)
-    status: Literal["active", "inactive", "deleted", "all"] = "active"
+    status: Literal["active", "inactive", "all"] = "active"
     sort: Literal["codigo", "marca", "modelo", "categoria", "precio"] = "codigo"
     order: Literal["asc", "desc"] = "asc"
     page: int = Field(default=1, ge=1, le=1000000)

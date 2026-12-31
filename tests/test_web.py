@@ -47,7 +47,7 @@ class Pruebas(unittest.TestCase):
         w.save(b)
         row=excel(b.getvalue(),'prueba.xlsx','Sheet')[0]
         self.assertEqual(row['codigo'],'00009001')
-        self.assertEqual(row['copias'],'2')
+        self.assertEqual(row['copias'],'1')  # STOCK expresa unidades físicas.
 
     def test_texto_largo(self):
         with self.assertRaises(ValueError):svg(validar(dict(R,modelo='A'*50)))

@@ -1,21 +1,26 @@
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { pen, estimate } from "./economics";
 import { brand } from "../brand";
 import { request, useSave, useRead, notify } from "../api";
 import { ErrorBox, Heading, Modal } from "../components/ui";
 const base = "/inventory/import/";
 const fields: Record<string, string> = {
   code: "Código",
-  sku: "SKU",
   categoria: "Categoría",
   marca: "Marca",
   modelo: "Modelo",
   color: "Color",
   talla: "Talla",
-  description: "Descripción",
-  cost: "Costo",
-  precio: "Precio",
   quantity: "Cantidad",
+  cost: "Costo unitario",
+  precio: "Precio de venta",
+  copias: "Copias de etiqueta",
+  total_cost: "Total costo de referencia",
+  description: "Descripción",
+  presentation: "Presentación",
+  sku: "SKU",
   supplier: "Proveedor",
   branch: "Sucursal",
   cutoff: "Corte",
@@ -25,12 +30,15 @@ type Preview = {
   columns: string[];
   mapping: Record<string, number>;
   header: number;
+  numbers: number[];
   rows: Row[];
 };
 type Result = {
   id: string;
   summary: Record<string, number>;
   errors: { row: number; error: string }[];
+  statuses?: string[];
+  warnings?: { row: number; error: string }[];
   repeated: boolean;
   reversed?: boolean;
 };
@@ -63,9 +71,11 @@ export function Template() {
   );
 }
 function Sheet({
+  products = false,
   apply,
   title,
 }: {
+  products?: boolean;
   apply: (rows: Row[]) => void;
   title: string;
 }) {
@@ -80,11 +90,11 @@ function Sheet({
     },
   });
   const load = useMutation({
-    mutationFn: async (manual: boolean) => {
+    mutationFn: async (manual: boolean | string) => {
       const data = new FormData();
       data.set("file", file!);
-      data.set("sheet", sheet);
-      if (manual && preview) {
+      data.set("sheet", typeof manual === "string" ? manual : sheet);
+      if (manual === true && preview) {
         data.set("header", String(preview.header));
         data.set("mapping", JSON.stringify(preview.mapping));
       }
@@ -92,7 +102,7 @@ function Sheet({
     },
     onSuccess: (p) => {
       show(p);
-      apply(p.rows);
+      apply(p.rows.map((r, i) => ({ ...r, _line: String(p.numbers[i]) })));
     },
   });
   return (
@@ -102,6 +112,7 @@ function Sheet({
         1 · Archivo Excel
         <input
           className="w-full"
+          aria-label={products ? "Archivo Excel" : title}
           type="file"
           accept=".xls,.xlsx"
           onChange={(e) => {
@@ -116,29 +127,45 @@ function Sheet({
       </label>
       {read.data && file && (
         <div className="actions my-3">
-          <label>
-            2 · Hoja
-            <select
-              value={sheet}
-              onChange={(e) => {
-                choose(e.target.value);
-                show(undefined);
-                apply([]);
-              }}
-            >
-              <option value="">Selecciona</option>
-              {read.data.sheets.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          <button disabled={!sheet} onClick={() => load.mutate(false)}>
-            Detectar columnas
-          </button>
+          {products ? (
+            read.data.sheets.map((name) => (
+              <button
+                key={name}
+                onClick={() => {
+                  choose(name);
+                  load.mutate(name);
+                }}
+              >
+                {name}
+              </button>
+            ))
+          ) : (
+            <>
+              <label>
+                2 · Hoja
+                <select
+                  value={sheet}
+                  onChange={(e) => {
+                    choose(e.target.value);
+                    show(undefined);
+                    apply([]);
+                  }}
+                >
+                  <option value="">Selecciona</option>
+                  {read.data.sheets.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <button disabled={!sheet} onClick={() => load.mutate(false)}>
+                Detectar columnas
+              </button>
+            </>
+          )}
         </div>
       )}
       {preview && (
-        <details open>
+        <details open={!products}>
           <summary>3 · Mapeo de columnas</summary>
           <label>
             Fila de encabezado
@@ -193,6 +220,7 @@ function join(master: Row[], stock: Row[]) {
       ...m,
       ...Object.fromEntries(Object.entries(s).filter(([, v]) => v)),
       quantity: s.quantity || "",
+      total_cost: s.total_cost || "",
       code: s.code || "",
       branch: s.branch || "",
       cutoff: s.cutoff || "",
@@ -206,14 +234,103 @@ function join(master: Row[], stock: Row[]) {
       .map((r) => ({ ...r, quantity: "" })),
   ];
 }
-export function Opening() {
-  const [mode, setMode] = useState("both"),
-    [cutoff, date] = useState(""),
+const titles: Record<string, string> = {
+  new: "Nuevos",
+  existing: "Existentes",
+  incomplete: "Incompletos",
+  conflict: "Conflictos",
+};
+function payload(rows: Row[], mode: string, cutoff: string) {
+  return {
+    rows: rows.map((r) =>
+      Object.fromEntries(Object.entries(r).filter(([key]) => key !== "_line")),
+    ),
+    mode,
+    branch: "La Molina",
+    cutoff,
+  };
+}
+function Summary({ result }: { result: Result }) {
+  const s = result.summary;
+  const cards = {
+    Nuevos: s.new,
+    Existentes: s.existing,
+    Incompletos: s.incomplete ?? 0,
+    Conflictos: s.conflicts,
+    Unidades: s.units,
+    "Inversión conocida": pen(BigInt(s.cost)),
+    "Venta potencial": pen(BigInt(s.potential)),
+    "Ganancia sobre costos conocidos": pen(BigInt(s.profit ?? 0)),
+    "Productos sin costo": s.without_cost ?? 0,
+  };
+  return (
+    <div className="economic-cards import-summary" data-testid="summary">
+      {Object.entries(cards).map(([label, value]) => (
+        <div key={label}>
+          <strong>
+            {label} · {value}
+          </strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+export function Opening({ products = false }: { products?: boolean }) {
+  const [mode, setMode] = useState(products ? "catalog" : "both"),
+    [cutoff, date] = useState(
+      products
+        ? new Date().toLocaleDateString("sv-SE", { timeZone: "America/Lima" })
+        : "",
+    ),
     [master, setMaster] = useState<Row[]>([]),
     [stock, setStock] = useState<Row[]>([]),
     [rows, edit] = useState<Row[]>([]),
     [page, go] = useState(0);
-  const [result, show] = useState<Result>();
+  const [expanded, expand] = useState(false);
+  const shownFields = Object.keys(fields).filter(
+    (k) =>
+      expanded ||
+      ![
+        "description",
+        "presentation",
+        "sku",
+        "supplier",
+        "branch",
+        "cutoff",
+      ].includes(k),
+  );
+  const [confirmed, show] = useState<Result>();
+  const [filter, setFilter] = useState("");
+  const [modal, ask] = useState(false);
+  const [filteredStates, freeze] = useState<string[]>();
+  const [stable, settle] = useState<Row[]>([]);
+  useEffect(() => {
+    const timer = setTimeout(() => settle(rows), 350);
+    return () => clearTimeout(timer);
+  }, [rows]);
+  const auto = useQuery({
+    queryKey: ["review", stable, mode, cutoff],
+    queryFn: ({ signal }) =>
+      request<Result>(
+        base + "validate",
+        payload(stable, mode, cutoff),
+        "POST",
+        signal,
+      ),
+    enabled: !!cutoff && !!stable.length && stable === rows && !confirmed,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const result = confirmed ?? (stable === rows ? auto.data : undefined);
+  const issues = new Map(result?.errors.map((e) => [e.row, e.error]));
+  const warnings = new Map(result?.warnings?.map((e) => [e.row, e.error]));
+  const visible = rows
+    .map((row, i) => ({ row, i }))
+    .filter(
+      ({ i }) => !filter || !filteredStates || filteredStates[i] === filter,
+    );
+
   const [done, finish] = useState(false);
   const [dual, pair] = useState(false);
   function reset() {
@@ -223,6 +340,7 @@ export function Opening() {
   function clear() {
     reset();
     go(0);
+    setFilter("");
     edit([]);
   }
   const [historyPage, setPage] = useState(1);
@@ -232,13 +350,12 @@ export function Opening() {
   >(base + "history?page=" + historyPage);
   const save = useSave(
     (confirm: boolean) =>
-      request<Result>(base + (confirm ? "confirm" : "validate"), {
-        rows,
-        mode,
-        branch: "La Molina",
-        cutoff,
-      }),
+      request<Result>(
+        base + (confirm ? "confirm" : "validate"),
+        payload(rows, mode, cutoff),
+      ),
     (r) => {
+      ask(false);
       show(r);
       finish(r.repeated || save.variables === true);
     },
@@ -283,7 +400,7 @@ export function Opening() {
   return (
     <>
       <Heading
-        title="Importar inventario desde Excel"
+        title={products ? "Importar Excel" : "Importar inventario desde Excel"}
         sub={
           brand.branch +
           " · Apertura única por código. Para regularizar saldos usa Conteo físico."
@@ -305,7 +422,7 @@ export function Opening() {
           >
             <option value="both">Catálogo y stock inicial</option>
             <option value="catalog">Solo catálogo</option>
-            <option value="stock">Solo stock inicial</option>
+            {!products && <option value="stock">Solo stock inicial</option>}
           </select>
           <label>
             Fecha de corte
@@ -329,15 +446,17 @@ export function Opening() {
                   clear();
                 }}
               />{" "}
-              Stock en otro archivo
+              Tomar cantidades exclusivamente del segundo archivo de La Molina
             </label>
           )}
         </div>
         <Sheet
+          products={products}
           title={dual ? "Maestro de productos" : "Archivo principal"}
           apply={(r) => {
             setMaster(r);
             clear();
+            if (products && !dual) edit(r);
           }}
         />
         {dual && (
@@ -358,108 +477,44 @@ export function Opening() {
               .join(", ")}
           </p>
         )}
-        <button
-          disabled={!master.length || conflict || (dual && !stock.length)}
-          onClick={() => {
-            clear();
-            edit(join(master, stock));
-          }}
-        >
-          4 · Conciliar por código sin sumar saldos
-        </button>
+        {(!products || dual) && (
+          <button
+            disabled={!master.length || conflict || (dual && !stock.length)}
+            onClick={() => {
+              clear();
+              edit(join(master, stock));
+            }}
+          >
+            4 · Conciliar por código sin sumar saldos
+          </button>
+        )}
         {!!rows.length && (
           <section className="panel min-w-0">
             <h2>5 · Revisión editable · {rows.length} filas</h2>
             <p>
-              Revisa especialmente las filas sin cantidad. Introduce cero solo
-              si el saldo fue comprobado. Fechas AAAA-MM-DD.
+              {mode === "catalog"
+                ? "Solo catálogo. No se registrarán cantidades ni costos."
+                : "La cantidad representa unidades físicas. Deja el costo vacío si se desconoce."}
             </p>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fila</th>
-                    {Object.values(fields).map((k) => (
-                      <th key={k}>{k}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(page, page + 25).map((r, i) => (
-                    <tr key={i}>
-                      <td>{page + i + 1}</td>
-                      {Object.keys(fields).map((k) => (
-                        <td key={k}>
-                          <input
-                            className="w-32"
-                            aria-label={fields[k] + " " + (page + i + 1)}
-                            value={r[k] || ""}
-                            onChange={(e) => {
-                              reset();
-                              edit(
-                                rows.map((v, n) =>
-                                  n === page + i
-                                    ? { ...v, [k]: e.target.value }
-                                    : v,
-                                ),
-                              );
-                            }}
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="actions">
-              <button disabled={!page} onClick={() => go(page - 25)}>
-                Anterior
-              </button>
-              <button
-                disabled={page + 25 >= rows.length}
-                onClick={() => go(page + 25)}
-              >
-                Siguiente
-              </button>
-              <button disabled={!cutoff} onClick={() => save.mutate(false)}>
-                Validar lote
-              </button>
-            </div>
             {result && (
               <>
-                <h2>{done ? "7 · Resumen del lote" : "Resumen previo"}</h2>
-                <p>
-                  {result.id} {result.repeated ? "· Ya registrado" : ""}{" "}
-                  {result.reversed ? "· Revertido" : ""}
-                </p>
-                {Object.entries(result.summary).map(([k, v]) => (
-                  <span className="badge mr-2" key={k}>
-                    {
-                      (
-                        {
-                          new: "Nuevos",
-                          processed: "Filas",
-                          existing: "Existentes",
-                          units: "Unidades",
-                          cost: "Costo conocido (céntimos)",
-                          potential: "Venta potencial (céntimos)",
-                          unknown_cost: "Unidades sin costo",
-                          pending: "Pendientes",
-                          duplicates: "Duplicados",
-                          conflicts: "Conflictos",
-                        } as Row
-                      )[k]
-                    }{" "}
-                    · {v}
-                  </span>
-                ))}
-                {result.errors.slice(0, 15).map((x) => (
-                  <p key={x.row}>
-                    Fila {x.row} · {x.error}
-                  </p>
-                ))}
-                {result.errors.length ? (
+                <h2>
+                  {done || result.repeated
+                    ? products
+                      ? "Importación finalizada"
+                      : "7 · Resumen del lote"
+                    : "Resumen previo"}
+                </h2>
+                <Summary result={result} />
+                {result.repeated && (
+                  <p>Ya registrado {result.reversed ? "· Revertido" : ""}</p>
+                )}
+                {done && (
+                  <Link className="textlink" to="/products">
+                    Ver catálogo →
+                  </Link>
+                )}
+                {result.errors.length > 0 && (
                   <button
                     onClick={() =>
                       download(
@@ -470,24 +525,189 @@ export function Opening() {
                   >
                     Descargar errores
                   </button>
-                ) : (
-                  !done && (
+                )}
+              </>
+            )}
+            {!result && (
+              <p role="status">
+                {" "}
+                {cutoff
+                  ? "Actualizando resumen…"
+                  : "Selecciona la fecha de corte"}
+              </p>
+            )}
+            {!done && (
+              <>
+                <div className="actions my-3">
+                  <label>
+                    Filtrar estado{" "}
+                    <select
+                      disabled={!result?.statuses}
+                      value={filter}
+                      onChange={(e) => {
+                        freeze(result?.statuses);
+                        setFilter(e.target.value);
+                        go(0);
+                      }}
+                    >
+                      <option value="">Todos</option>
+                      {Object.entries(titles).map(([k, v]) => (
+                        <option value={k} key={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {mode === "both" && (
+                    <button
+                      title="Solo para cantidades de 1 a 500"
+                      onClick={() => {
+                        reset();
+                        edit(
+                          rows.map((r) =>
+                            Number(r.quantity) > 0 && Number(r.quantity) <= 500
+                              ? { ...r, copias: r.quantity }
+                              : r,
+                          ),
+                        );
+                      }}
+                    >
+                      Igualar copias a cantidad (1–500)
+                    </button>
+                  )}
+                </div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={expanded}
+                    onChange={(e) => expand(e.target.checked)}
+                  />{" "}
+                  Mostrar descripción, presentación y origen
+                </label>
+                <div className="scroll">
+                  <table className="import-grid">
+                    <thead>
+                      <tr>
+                        <th>Fila</th>
+                        <th>Estado</th>
+                        {shownFields.map((name) => (
+                          <th key={name}>{fields[name]}</th>
+                        ))}
+                        <th>Costo total</th>
+                        <th>Omitir</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.slice(page, page + 25).map(({ row: r, i }) => {
+                        const line = r._line || String(i + 1);
+                        const state = result?.statuses?.[i];
+                        const warning = warnings.get(i + 1);
+                        return (
+                          <tr key={line + "-" + i}>
+                            <td>{line}</td>
+                            <td>
+                              {state ? titles[state] : "—"}
+                              <small className="warn block">
+                                {issues.get(i + 1) || warning}
+                              </small>
+                            </td>
+                            {shownFields.map((k) => (
+                              <td key={k}>
+                                <input
+                                  className="w-32"
+                                  aria-label={
+                                    fields[k] +
+                                    (products ? " fila " + line : " " + (i + 1))
+                                  }
+                                  value={r[k] ?? (k === "copias" ? "1" : "")}
+                                  onChange={(e) => {
+                                    reset();
+                                    const next = rows.slice();
+                                    next[i] = { ...r, [k]: e.target.value };
+                                    edit(next);
+                                  }}
+                                />
+                              </td>
+                            ))}
+                            <td>
+                              {
+                                estimate(
+                                  r.precio || "",
+                                  r.cost || "",
+                                  r.quantity || "",
+                                ).investment
+                              }
+                            </td>
+                            <td>
+                              <button
+                                aria-label={"Omitir fila " + line}
+                                onClick={() => {
+                                  reset();
+                                  go(0);
+                                  setFilter("");
+                                  edit(rows.filter((_, n) => i !== n));
+                                }}
+                              >
+                                Omitir
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="actions mt-4">
+                  <button disabled={!page} onClick={() => go(page - 25)}>
+                    Anterior
+                  </button>
+                  <button
+                    disabled={page + 25 >= visible.length}
+                    onClick={() => go(page + 25)}
+                  >
+                    Siguiente
+                  </button>
+                  <button disabled={!cutoff} onClick={() => save.mutate(false)}>
+                    {products ? "Validar filas" : "Validar lote"}
+                  </button>
+                  {result && !result.errors.length && !result.repeated && (
                     <button
                       className="primary"
                       onClick={() => {
-                        if (
+                        if (products) ask(true);
+                        else if (
                           window.confirm("¿Registrar este lote en La Molina?")
                         )
                           save.mutate(true);
                       }}
                     >
-                      6 · Confirmar importación
+                      {products
+                        ? "Confirmar importación"
+                        : "6 · Confirmar importación"}
                     </button>
-                  )
-                )}
+                  )}
+                </div>
               </>
             )}
-            <ErrorBox error={save.error} />
+            {modal && (
+              <Modal title="Guardar lote" close={() => ask(false)}>
+                <p>
+                  {rows.length} filas ·{" "}
+                  {mode === "catalog"
+                    ? "Solo catálogo"
+                    : "Catálogo y stock inicial de La Molina"}
+                </p>
+                <ErrorBox error={save.error} />
+                <button
+                  className="primary mt-4"
+                  disabled={save.isPending}
+                  onClick={() => save.mutate(true)}
+                >
+                  Guardar lote
+                </button>
+              </Modal>
+            )}
+            <ErrorBox error={save.error || auto.error} />
           </section>
         )}
       </fieldset>

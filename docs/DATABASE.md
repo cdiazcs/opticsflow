@@ -84,3 +84,49 @@ Se abre SQLite en modo lectura. Se verifican integridad, claves foráneas, tabla
 ## Bajas · 0006
 
 La migración agrega removal_receipts y removed_products. La primera conserva la clave y la huella de selección de cada baja o el motivo de reversión del lote. La segunda asocia las fichas retiradas con su comprobante. Restaurar quita la asociación y conserva el comprobante para impedir que un reintento vuelva a descontar stock. SQLite inicializa ambas tablas al arrancar la API. En PostgreSQL respalda la base y aplica alembic upgrade head antes de arrancar. Un downgrade perdería esta distinción de estados.
+
+## Costo de referencia · 0007
+
+La tabla reference_costs guarda un costo unitario nullable en céntimos por código. Una fila con NULL expresa costo desconocido por decisión del usuario. Sin fila, la valoración consulta la compra confirmada más reciente y luego los costos de apertura. El valor manual prevalece hasta que se edite. Ninguna modificación recalcula ventas ni documentos de compra. SQLite crea la tabla al inicializar la API. PostgreSQL requiere aplicar la revisión 0007 tras verificar el destino y su respaldo. La transferencia admite bases anteriores sin la tabla.
+
+## Identidades y recuperación · 0008
+
+El [diagrama de inventario](INVENTORY.md) muestra las relaciones. Cada alta crea un UUID. Solo las fichas vigentes ocupan el índice único de código y de variante. Una baja cierra la vigencia y borra la ficha operativa. Sin referencias se retiene únicamente la asignación temporal para detectar colisiones en importaciones. Con referencias se conserva una instantánea histórica y los movimientos siguen ligados al UUID. Las devoluciones se concilian contra las líneas originales. Archivar reserva código y variante.
+
+Una asignación única vigente admite la carga inicial de ventas anteriores al alta local. Para códigos reutilizados se comparan fechas civiles de Lima. La vigencia inicial de fichas migradas tiene inicio desconocido. Si dos asignaciones coinciden el mismo día o falta una correspondencia, revisa el documento y concilia manualmente antes de continuar. El resumen de ventas marca esas filas como conflicto.
+
+### SQLite en Ubuntu
+
+Detén las escrituras. Define OPTICSFLOW_DATA con el directorio de la instancia elegida. Desde la raíz crea un respaldo privado y ensaya la migración sobre una copia temporal.
+
+```bash
+umask 077
+backup_dir=$(mktemp -d "$HOME/opticsflow-XXXXXXXX")
+export backup_dir
+.venv/bin/python - <<'PY'
+import os, sqlite3
+from pathlib import Path
+from contextlib import closing
+source = Path(os.environ["OPTICSFLOW_DATA"]) / "catalog-api.sqlite"
+target = Path(os.environ["backup_dir"]) / "catalog.sqlite"
+with closing(sqlite3.connect(source.resolve().as_uri()+"?mode=ro",uri=True)) as db, closing(sqlite3.connect(target)) as copy:
+    db.backup(copy)
+    assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+print(target)
+PY
+.venv/bin/python -m src.opticsflow.tools.review_retired "$backup_dir/catalog.sqlite" --dry-run
+```
+
+Revisa saldos, fichas ausentes y marcas activas. La API SQLite aplica la migración al iniciar. Si falla, la transacción revierte. Para recuperar, con la API detenida copia el respaldo a un directorio nuevo como catalog-api.sqlite y arranca la versión anterior con OPTICSFLOW_DATA apuntando a ese directorio. Conserva el directorio original para investigar.
+
+### PostgreSQL en Ubuntu
+
+Con las escrituras detenidas usa el [procedimiento de respaldo y restauración](BACKUP_RESTORE.md). Verifica primero una restauración en una base aislada. Configura OPTICSFLOW_DATABASE_URL para esa copia y ejecuta desde la raíz.
+
+```bash
+.venv/bin/python -m src.opticsflow.tools.review_retired --postgres --dry-run
+.venv/bin/alembic upgrade head
+.venv/bin/alembic check
+```
+
+El diagnóstico PostgreSQL consulta en modo de solo lectura. La migración comprueba las referencias y reconstruye cada saldo antes de retirar restricciones. Repite en la instancia de destino tras conciliar la copia. Para recuperar una base con códigos reutilizados restaura el respaldo en una base nueva y conecta la versión previa. El downgrade se bloquea cuando hay identidades retiradas. Mantén suspendidas las escrituras hasta validar el resultado.

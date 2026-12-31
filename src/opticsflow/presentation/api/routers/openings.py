@@ -18,11 +18,14 @@ ALIASES = dict(
     categoria="CATEGORIA",
     marca="MARCA",
     modelo="MODELO",
-    color="COLOR",
+    color="COLOR|CARACTERISTICA",
     talla="TALLA|CALIBRE",
     description="DESCRIPCION",
-    cost="PRECIO COMPRA|PRECIO DE COMPRA|COSTO",
-    precio="PRECIO|PRECIO VENTA|PRECIO DE VENTA",
+    cost="PRECIO COMPRA|PRECIO DE COMPRA|COSTO|UPCOMPRA",
+    precio="PRECIO|PRECIO VENTA|PRECIO DE VENTA|PVENTA|VENTA",
+    presentation="PRESENTACION",
+    total_cost="TOTAL COSTO",
+    copias="COPIAS|CANT|COPIAS DE ETIQUETA",
     quantity="CANTIDAD|STOCK|EXISTENCIAS",
     supplier="PROVEEDOR",
     branch="SUCURSAL|TIENDA",
@@ -40,6 +43,9 @@ class Row(BaseModel):
     color: str = ""
     talla: str = ""
     description: str = ""
+    total_cost: str = ""
+    presentation: str = ""
+    copias: str = ""
     cost: str = ""
     precio: str = ""
     quantity: str = ""
@@ -82,7 +88,18 @@ def read(
     if not isinstance(fields, dict):
         raise SaleError("Mapeo inválido")
     result = preview(raw, file.filename or "", sheet, header, fields, ALIASES)
+    result["numbers"] = [row["row"] for row in result.get("rows", [])]
     for row in result.get("rows", []):
+        if not row.get("categoria"):
+            words = set(row.get("description", "").upper().split()) & {
+                "MUJER",
+                "HOMBRE",
+                "NIÑA",
+                "NIÑO",
+                "UNISEX",
+            }
+            if len(words) == 1:
+                row["categoria"] = words.pop()
         row.pop("row")
     return result
 

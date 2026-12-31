@@ -52,9 +52,5 @@ test("Baja con stock, cancelación, selección y restauración", async ({
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   await expect(remove).toHaveCount(0);
-  await page.getByLabel("Estado", { exact: true }).selectOption("deleted");
-  await expect(page.getByTitle("Restaurar")).toHaveCount(2);
-  await page.getByTitle("Restaurar").first().click();
-  await dialog.getByText("Confirmar").click();
-  await expect(page.getByTitle("Restaurar")).toHaveCount(1);
+  await expect(page.locator('option[value="deleted"]')).toHaveCount(0);
 });

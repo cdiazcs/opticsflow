@@ -61,6 +61,19 @@ class Disposable:
 
 
 class Storage(Disposable, unittest.TestCase):
+    def test_retired_upgrade(self):
+        self.migration(command.downgrade,"0007")
+        with self.pool.engine.begin() as conn:
+            conn.execute(text("""INSERT INTO productos(codigo,categoria,marca,modelo,precio,active)
+                VALUES ('00001271','DEMO','A','M',50,false),('00001272','DEMO','B','M',50,false)"""))
+            conn.execute(text("INSERT INTO removal_receipts VALUES ('old','2025-01-01','{}')"))
+            conn.execute(text("INSERT INTO removed_products VALUES ('00001271','old')"))
+        self.migration(command.upgrade,"head")
+        with self.pool.repository() as repo:
+            self.assertIsNone(repo.get("00001271"))
+            self.assertFalse(repo.get("00001272")["active"])
+            self.assertEqual(repo.historical("00001271","2024-01-01")["marca"],"A")
+
     def test_alembic_roundtrip(self):
         self.migration(command.downgrade, "base")
         with self.assertRaises(RepositoryError), self.pool.repository() as repo:

@@ -6,29 +6,11 @@ from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from ..domain.identity import clave_variante
-from ..domain.inventory import Kind, balance
 from ..domain.products import clean, validar, validar_codigo
 from ..domain.sales import SaleConflict, SaleError, cents, today
 from .catalog import obtener
 from .sales import now, signature
-
-
-def post(repo, code, previous, delta, reason, initial=False):
-    if not delta:
-        return None
-    kind = (
-        Kind.INITIAL_STOCK if initial else Kind.ADJUSTMENT_IN if delta > 0 else Kind.ADJUSTMENT_OUT
-    )
-    return repo.append_movement(
-        dict(
-            codigo=code,
-            quantity=abs(delta),
-            kind=kind.value,
-            reason=reason,
-            request_key=str(uuid4()),
-            balance=balance(previous, kind, abs(delta), reason),
-        )
-    )["id"]
+from .stock import post
 
 
 def count(repo, code, quantity, key, reason):
@@ -62,7 +44,11 @@ def reconcile(repo, batch, write):
     if branch != "LA MOLINA" or cutoff > today().isoformat():
         raise SaleError("Verifica sede y fecha de corte.")
     mode = batch["mode"]
-    rows = batch["rows"]
+    # Conservar las claves de lotes anteriores sin campos opcionales nuevos.
+    rows = [
+        {k: v for k, v in row.items() if v or k not in ("presentation", "total_cost", "copias")}
+        for row in batch["rows"]
+    ]
     uid = str(
         uuid5(
             NAMESPACE_URL, signature(dict(batch, rows=sorted(rows, key=signature), branch=branch))
@@ -79,9 +65,15 @@ def reconcile(repo, batch, write):
                 errors=[],
             )
         codes = Counter(r["code"] for r in rows)
+        # Revisar en grupos. Al confirmar se vuelve a leer cada ficha bajo bloqueo.
+        candidates = repo.candidates(list(codes), [clave_variante(r) for r in rows])
+        known = {item["codigo"]: item for item in candidates}
+        variants = {item["variante"] for item in candidates}
         seen = set()
         errors = []
         lines = []
+        statuses = ["conflict"] * len(rows)
+        warnings = []
         summary = dict(
             processed=len(rows),
             new=0,
@@ -91,9 +83,13 @@ def reconcile(repo, batch, write):
             unknown_cost=0,
             potential=0,
             duplicates=0,
+            incomplete=0,
+            without_cost=0,
+            profit=0,
         )
         for i, r in sorted(enumerate(rows, 1), key=lambda item: item[1]["code"]):
             code = r["code"]
+            incomplete = not code or (mode != "catalog" and not r["quantity"])
             try:
                 validar_codigo(code)
                 if codes[code] > 1:
@@ -101,7 +97,7 @@ def reconcile(repo, batch, write):
                     raise SaleError("Código repetido")
                 if clean(r["branch"]) not in ("", branch) or r["cutoff"] not in ("", cutoff):
                     raise SaleError("Sucursal o fecha diferente")
-                existing = repo.get(code)
+                existing = repo.get(code) if write else known.get(code)
                 if existing and not existing["active"]:
                     raise SaleError("Ficha archivada")
                 if mode == "stock" and not existing:
@@ -111,32 +107,52 @@ def reconcile(repo, batch, write):
                     for k in ("categoria", "marca", "modelo", "color", "talla", "precio")
                     if r[k]
                 }
+                if r.get("copias") and not existing:
+                    attrs["copias"] = r["copias"]
+                incomplete = incomplete or (
+                    not existing
+                    and any(not r[k] for k in ("categoria", "marca", "modelo", "precio"))
+                )
                 p = validar(dict({"copias": 1, **(existing or {}), **attrs}, codigo=code))
                 variant = clave_variante(p)
                 if existing and any(p[k] != existing[k] for k in attrs):
                     raise SaleError("Diferencia con el catálogo")
-                if variant in seen or (not existing and repo.matches(code, variant)):
+                if variant in seen or (not existing and variant in variants):
                     raise SaleError("Variante duplicada")
                 seen.add(variant)
-                cost = cents(r["cost"]) if r["cost"] else None
+                cost = cents(r["cost"]) if mode != "catalog" and r["cost"] else None
                 qty = None
                 if mode != "catalog":
                     if not r["quantity"].isdecimal() or int(r["quantity"]) > 999999999:
                         raise SaleError("Cantidad inválida o sin coincidencia")
                     qty = int(r["quantity"])
-                    if repo.movement(code) or repo.opening(code):
+                    if existing and (repo.movement(code) or repo.opening(code)):
                         raise SaleError("Ya tiene historial. Usa conteo físico.")
+                    if (
+                        r.get("total_cost")
+                        and cost is not None
+                        and cents(r["total_cost"]) != qty * cost
+                    ):
+                        warnings.append(
+                            dict(row=i, error="STOCK × UPCOMPRA difiere de TOTAL COSTO")
+                        )
                     summary["units"] += qty
                     summary["potential"] += qty * int(Decimal(p["precio"]) * 100)
                     if cost is None:
                         summary["unknown_cost"] += qty
+                        summary["without_cost"] += 1
                     else:
                         summary["cost"] += qty * cost
+                        summary["profit"] += qty * (int(Decimal(p["precio"]) * 100) - cost)
+                statuses[i - 1] = "existing" if existing else "new"
                 summary["existing" if existing else "new"] += 1
                 lines.append((p, existing, qty, cost, r))
             except ValueError as exc:
+                if incomplete:
+                    statuses[i - 1] = "incomplete"
+                    summary["incomplete"] += 1
                 errors.append(dict(row=i, code=code, error=str(exc)))
-        summary.update(pending=len(errors), conflicts=len(errors) - summary["duplicates"])
+        summary.update(pending=len(errors), conflicts=len(errors) - summary["incomplete"])
         if write:
             if errors:
                 raise SaleConflict("Hay conflictos. Valida otra vez.")
@@ -167,7 +183,14 @@ def reconcile(repo, batch, write):
                         movement=mid,
                     ),
                 )
-        return dict(id=uid, summary=summary, errors=errors, repeated=False)
+        return dict(
+            id=uid,
+            summary=summary,
+            errors=errors,
+            statuses=statuses,
+            warnings=warnings,
+            repeated=False,
+        )
 
 
 def record_catalog_batch(repo, products):
@@ -199,7 +222,10 @@ def inspect_batch(repo, batch):
     rows = []
     for line in repo.batch_lines(batch["id"]):
         code = line["code"]
-        product = obtener(repo, code)
+        product=repo.get(code)
+        if not product or product["product_id"]!=line["product_id"]:
+            rows.append(dict(code=code,quantity=line["quantity"],created=None,issue="Identidad retirada"))
+            continue
         last = repo.movement(code)
         details = json.loads(line["details"])
         created = details.get("created_product")
@@ -240,7 +266,6 @@ def reverse(repo, uid, reason):
             qty = row["quantity"] or 0
             post(repo, code, qty, -qty, f"Reversión {uid} · {reason}")
             if row["created"]:
-                repo.set_active(code, False)
-                repo.log_operation("removed_products", dict(code=code, receipt=key))
+                repo.retire(code)
         repo.reversed_batch(uid, signature(dict(reason=reason, created=now())))
         return dict(id=uid)

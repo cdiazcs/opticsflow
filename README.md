@@ -14,7 +14,7 @@ OpticsFlow combines a Spanish React workspace, a FastAPI catalog and a transacti
 
 ## Purchase workflow
 
-Review a synthetic invoice, allocate its quantities across catalog variants, confirm stock movements and prepare labels. The [purchase guide](docs/PURCHASES.md) explains reconciliation and cancellation. Read the [invoice processing notes](docs/INVOICE_PROCESSING.md) for supported layouts and OCR limits. Manual entry and UBL work with the Python dependencies. Local PDF extraction requires Poppler. Scans and photos also require Tesseract with Spanish data. The API container includes both. Use Alembic revision 0006 for PostgreSQL and a dedicated development directory for SQLite. Keep private documents and databases out of Git.
+Review a synthetic invoice, allocate its quantities across catalog variants, confirm stock movements and prepare labels. The [purchase guide](docs/PURCHASES.md) explains reconciliation and cancellation. Read the [invoice processing notes](docs/INVOICE_PROCESSING.md) for supported layouts and OCR limits. Manual entry and UBL work with the Python dependencies. Local PDF extraction requires Poppler. Scans and photos also require Tesseract with Spanish data. The API container includes both. Use Alembic revision 0008 for PostgreSQL and a dedicated development directory for SQLite. Keep private documents and databases out of Git.
 
 ![Confirmed synthetic purchase](docs/screenshots/purchase.png)
 
@@ -134,6 +134,6 @@ Future work includes physical label calibration and migration of the original br
 
 The FML profile supports La Molina. Use [inventory reconciliation](docs/INVENTORY.md) to preview a workbook, compare codes and post an opening once. Count differences are audited. Archiving requires zero stock and permanent deletion requires an unreferenced product. Sales reversals require a reason. A replenishment selection opens an editable purchase draft.
 
-For ongoing use, prefer the PostgreSQL overlay with Alembic 0006 and a dedicated persistent volume. Check Settings → System before loading anything. See [transfer](docs/DATABASE.md) and [backup and restore](docs/BACKUP_RESTORE.md). Keep the service on localhost. The shared session is unsuitable for public access.
+For ongoing use, prefer the PostgreSQL overlay with Alembic 0008 and a dedicated persistent volume. Check Settings → System before loading anything. See [transfer](docs/DATABASE.md) and [backup and restore](docs/BACKUP_RESTORE.md). Keep the service on localhost. The shared session is unsuitable for public access.
 
 [Catalog screenshot](docs/screenshots/catalog.png) · [Opening review](docs/screenshots/opening.png) · [Dashboard](docs/screenshots/executive.png)

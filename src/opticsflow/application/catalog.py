@@ -8,7 +8,9 @@ from ..domain.exceptions import (
 )
 from ..domain.identity import clave_variante
 from ..domain.products import Product, validar, validar_codigo
+from ..domain.sales import cents
 from .ports import ManagedRepository, ProductRepository
+from .stock import post
 
 
 def obtener(repo: ProductRepository, code: str, *, active_only=False) -> Product:
@@ -38,7 +40,24 @@ def guardar_ficha(repo: ManagedRepository, datos: dict, code: str | None = None)
             repo.insert(ficha, key)
         else:
             repo.update(ficha, key)
-        return obtener(repo, ficha["codigo"])
+        codigo = ficha["codigo"]
+        if "unit_cost" in datos:
+            raw = datos["unit_cost"]
+            repo.set_cost(codigo, None if raw is None or not str(raw).strip() else cents(raw))
+        if code is None:
+            post(repo, codigo, None, datos.get("initial_quantity", 0), "Alta manual", True)
+        elif "physical_quantity" in datos:
+            previous = (repo.movement(code) or {}).get("balance", 0)
+            if datos.get("expected_stock") != previous:
+                raise ProductStateError("El saldo cambió. Actualiza la ficha.")
+            post(
+                repo,
+                code,
+                previous,
+                datos["physical_quantity"] - previous,
+                datos.get("reason", "").strip(),
+            )
+        return repo.enrich([obtener(repo, codigo)])[0]
 
 
 def cambiar_estado(repo: ManagedRepository, code: str, active: bool) -> Product:
@@ -58,8 +77,6 @@ def manage(repo: ManagedRepository, codes: list[str], action: str):
             active = action == "restore"
             if bool(row["active"]) == active:
                 raise ProductStateError()
-            if active:
-                repo.unmark(code)
             repo.set_active(code, active)
             results.append(obtener(repo, code))
     return results

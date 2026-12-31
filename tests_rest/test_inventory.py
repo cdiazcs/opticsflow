@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 import unittest
 from uuid import uuid4
 
@@ -10,6 +11,197 @@ CODE = contract.P["codigo"]
 
 
 class InventoryCases:
+    async def test_economics_lifecycle(self):
+        path = contract.BASE + "/" + CODE
+        product = dict(contract.P, precio="250", unit_cost="100", initial_quantity=10, copias=5)
+        r = (await self.request("POST", contract.BASE, 201, json=product)).json()
+        self.assertEqual(
+            [
+                r[k]
+                for k in ("stock", "cost", "investment", "potential", "profit", "margin", "state")
+            ],
+            [10, 10000, "1000.00", "2500.00", "150.00", "60.00", "ACTIVE"],
+        )
+        pdf = await self.request("POST", contract.LABELS + "pdf", json={"copies": {CODE: 5}})
+        self.assertEqual(pdf.content.count(b"/MediaBox"), 5)
+        self.assertEqual((Decimal(r["potential"])-Decimal(r["investment"])),1500)
+        proposal="/api/v1/replenishment/"+CODE
+        row=(await self.request("GET",proposal)).json()["items"][0]
+        self.assertEqual((row["estimated_value"],row["potential"]),(100000,250000))
+        export="/api/v1/analytics/export"
+        options=dict(report="inventory",format="csv")
+        self.assertIn(CODE,(await self.request("POST",export,json=options)).text)
+        self.assertEqual((await self.request("GET", ROOT + "/" + CODE)).json()["balance"], 10)
+        self.assertEqual((await self.request("GET", MOV)).json()[0]["kind"], "INITIAL_STOCK")
+        self.assertEqual(
+            (await self.request("GET", "/api/v1/dashboard/summary")).json()["stock"], 10
+        )
+        await self.request(
+            "POST", contract.BASE + "/removals/confirm", json=await self.proposal(CODE)
+        )
+        self.assertEqual((await self.request("GET", ROOT)).json(), [])
+        self.assertEqual((await self.request("GET",proposal)).json()["items"],[])
+        self.assertNotIn(CODE,(await self.request("POST",export,json=options)).text)
+        await self.request("GET", ROOT + "/" + CODE, 404)
+        self.assertEqual(
+            (await self.request("GET", contract.BASE + "?status=all")).json()["items"], []
+        )
+        await self.request("POST", contract.LABELS + "preview?code=" + CODE, 404)
+        self.assertEqual(len((await self.request("GET", MOV)).json()), 2)
+        await self.request("GET",path,404)
+        await self.request("POST",path+"/restore",404)
+
+    async def test_reused_sale_identity(self):
+        from tests_rest.test_sales import ROW, SALE, SALES
+        code="00001271"
+        path=contract.BASE+"/"+code
+        a=dict(contract.P,codigo=code,marca="RAYBAN",modelo="RB6513",initial_quantity=10)
+        first=(await self.request("POST",contract.BASE,201,json=a)).json()
+        sale=SALES+"/"+(await self.request("POST",SALES,201,json=dict(SALE,items=[dict(ROW,code=code)]))).json()["id"]
+        await self.request("POST",sale+"/confirm")
+        self.assertEqual((await self.request("GET",path)).json()["stock"],7)
+        await self.request("POST",contract.BASE+"/removals/confirm",json=await self.proposal(code))
+        b=dict(a,marca="GUESS",modelo="GU50316",initial_quantity=5)
+        second=(await self.request("POST",contract.BASE,201,json=b)).json()
+        self.assertNotEqual(first["product_id"],second["product_id"])
+        self.assertEqual((await self.request("GET",path)).json()["marca"],"GUESS")
+        historical=dict(row=2,issued=SALE["issued"],document="AMB-1",branch="Centro",
+                        doc_type="Ticket",code=code,quantity="2",price="20",currency="PEN",tax="0")
+        check=await self.request("POST",SALES+"/import/validate",json=dict(rows=[historical]))
+        self.assertEqual(check.json()["summary"],{"CONFLICT":1})
+        old=(await self.request("GET",MOV+"?product_id="+first["product_id"])).json()
+        self.assertEqual([m["balance"] for m in old],[0,7,10])
+        report=(await self.request("GET","/api/v1/analytics/top-brands")).json()
+        self.assertEqual(report["items"][0]["label"],"RAYBAN")
+        line=(await self.request("GET",sale)).json()["items"][0]
+        self.assertEqual((line["brand"],line["product_id"]),("RAYBAN",first["product_id"]))
+        body=dict(key=str(uuid4()),reason="Cambio",items=[dict(code=code,quantity=1,restock=True)])
+        await self.request("POST",sale+"/returns",409,json=body)
+        body["items"][0]["restock"]=False
+        await self.request("POST",sale+"/returns",json=body)
+        self.assertEqual((await self.request("GET",path)).json()["stock"],5)
+        self.assertEqual([m["balance"] for m in (await self.request("GET",MOV+"?code="+code)).json()],[5])
+        await self.request("POST",contract.BASE+"/removals/confirm",json=await self.proposal(code))
+        del b["initial_quantity"]
+        await self.request("POST",contract.EXCEL+"confirm",json=contract.batch(b))
+        self.assertEqual((await self.request("GET",path)).json()["stock"],0)
+
+    async def test_concurrent_reuse_and_archive(self):
+        await self.start()
+        await self.request("DELETE",contract.BASE+"/"+CODE,204)
+        await self.request("POST",contract.BASE,409,json=contract.P)
+        await self.request("POST",contract.BASE+"/removals/confirm",json=await self.proposal(CODE))
+        responses=await asyncio.gather(*(self.client.post(contract.BASE,json=contract.P) for _ in range(2)))
+        self.assertEqual(sorted(r.status_code for r in responses),[201,409])
+
+    async def test_edit_count_and_cost(self):
+        await self.request("POST", contract.BASE, 201, json=dict(contract.P, initial_quantity=5))
+        path = contract.BASE + "/" + CODE
+        self.assertIsNone((await self.request("GET", path)).json()["investment"])
+        changes = dict(physical_quantity=8, expected_stock=5, unit_cost="0.00")
+        await self.request("PATCH", path, 422, json=changes)
+        changes["reason"] = "Conteo local"
+        result = (await self.request("PATCH", path, json=changes)).json()
+        self.assertEqual((result["stock"], result["investment"]), (8, "0.00"))
+        await self.request("PATCH", path, 409, json=dict(changes, unit_cost="10"))
+        self.assertEqual((await self.request("GET", path)).json()["cost"], 0)
+        last = (await self.request("GET", MOV)).json()[0]
+        self.assertEqual(
+            (last["kind"], last["quantity"], last["reason"]), ("ADJUSTMENT_IN", 3, "Conteo local")
+        )
+        self.assertIsNone(
+            (await self.request("PATCH", path, json=dict(unit_cost=None))).json()["margin"]
+        )
+
+    async def test_registration_rollback(self):
+        from unittest.mock import patch
+
+        from src.opticsflow.application.catalog import guardar_ficha
+
+        with self.app.state.repository() as repo:
+            with (
+                patch.object(repo, "append_movement", side_effect=RuntimeError("prueba")),
+                self.assertRaisesRegex(RuntimeError, "prueba"),
+            ):
+                guardar_ficha(
+                    repo, dict(contract.P, copias=1, unit_cost="100", initial_quantity=10)
+                )
+        await self.request("GET", contract.BASE + "/" + CODE, 404)
+        await self.start()
+        self.assertIsNone((await self.request("GET", contract.BASE + "/" + CODE)).json()["cost"])
+
+    async def test_rl_stock_and_cost(self):
+        base = ROOT + "/import/"
+        headers = (
+            "CODIGO",
+            "DESCRIPCION",
+            "STOCK",
+            "PVENTA",
+            "MARCA",
+            "MODELO",
+            "PRESENTACION",
+            "UPCOMPRA",
+            "TOTAL COSTO",
+        )
+        book = contract.xlsx(
+            *[("Reporte",)] * 9,
+            headers,
+            (1274, "MONTURA MUJER", 2, 850, "RAYBAN", "RB8908", "UND", 433, 866),
+        )
+        preview = (
+            await self.request(
+                "POST",
+                base + "preview",
+                files={"file": ("RlProductos.xlsx", book)},
+                data={"sheet": "Sheet"},
+            )
+        ).json()
+        self.assertEqual(preview["header"], 10)
+        row = preview["rows"][0]
+        self.assertEqual(
+            [row[k] for k in ("code", "quantity", "cost", "precio", "total_cost", "presentation")],
+            ["00001274", "2", "433", "850", "866", "UND"],
+        )
+        data = dict(rows=[row], branch="La Molina", mode="both", cutoff="2025-01-01")
+        warning = await self.request(
+            "POST", base + "validate", json=dict(data, rows=[dict(row, total_cost="864")])
+        )
+        self.assertEqual(len(warning.json()["warnings"]), 1)
+        for repeated in (False, True):
+            r = (await self.request("POST", base + "confirm", json=data)).json()
+            self.assertEqual(r["repeated"], repeated)
+            self.assertEqual((r["summary"]["profit"], r["summary"]["cost"]), (83400, 86600))
+        item = (await self.request("GET", contract.BASE + "/00001274")).json()
+        self.assertEqual((item["stock"], item["copias"], item["cost"]), (2, 1, 43300))
+        self.assertEqual(len((await self.request("GET", MOV)).json()), 1)
+
+    async def test_inventory_filter_before_pagination(self):
+        for i in range(28):
+            await self.request(
+                "POST",
+                contract.BASE,
+                201,
+                json=dict(
+                    contract.P, codigo=f"{i:08}", modelo=str(i), initial_quantity=int(i == 0)
+                ),
+            )
+        await self.request(
+            "POST", contract.BASE + "/removals/confirm", json=await self.proposal("00000000")
+        )
+        await self.request("DELETE", contract.BASE + "/00000001", 204)
+        rows = (await self.request("GET", ROOT)).json()
+        self.assertEqual((len(rows), rows[0]["codigo"]), (25, "00000002"))
+        self.assertEqual(
+            [r["codigo"] for r in (await self.request("GET", ROOT + "?page=2")).json()],
+            ["00000027"],
+        )
+        self.assertEqual(
+            (await self.request("GET", contract.BASE + "?status=inactive")).json()["items"][0][
+                "state"
+            ],
+            "ARCHIVED",
+        )
+
     async def test_batch_and_counts(self):
         root = ROOT + "/import/"
         row = dict(
@@ -43,13 +235,13 @@ class InventoryCases:
         )
         await self.request("POST", root + "confirm", 409, json=dict(data, cutoff="2025-01-02"))
         await self.request("POST", root + result["id"] + "/reverse", json={"reason": "Corrección"})
-        self.assertFalse((await self.request("GET", contract.BASE + "/" + CODE)).json()["active"])
-        await self.request("POST", contract.BASE + "/" + CODE + "/restore")
+        await self.request("GET",contract.BASE+"/"+CODE,404)
+        await self.request("POST",contract.BASE,201,json=dict(contract.P,initial_quantity=1))
         body = dict(code=CODE, quantity=8, key=str(uuid4()), reason="Conteo")
         for _ in range(2):
             await self.request("POST", ROOT + "/counts", json=body)
         self.assertEqual((await self.request("GET", ROOT + "/" + CODE)).json()["balance"], 8)
-        self.assertEqual(len((await self.request("GET", MOV)).json()), 3)
+        self.assertEqual(len((await self.request("GET", MOV)).json()), 4)
 
     async def test_purge_and_atomic_archive(self):
         data = await self.start()
@@ -103,17 +295,10 @@ class InventoryCases:
         self.assertEqual(len((await self.request("GET", MOV)).json()), 1)
         await self.request("POST", url, json=body)
         await self.request("GET", contract.BASE + "/" + other, 404)
-        self.assertTrue((await self.request("GET", contract.BASE + "/" + CODE)).json()["deleted"])
-        for status, total in [("deleted", 1), ("inactive", 0), ("active", 0)]:
-            self.assertEqual(
-                (await self.request("GET", contract.BASE + "?status=" + status)).json()[
-                    "pagination"
-                ]["total"],
-                total,
-            )
-        await self.request("POST", contract.BASE + "/" + CODE + "/restore")
-        await self.request("POST", url, json=body)
-        self.assertEqual((await self.request("GET", ROOT + "/" + CODE)).json()["balance"], 0)
+        await self.request("GET",contract.BASE+"/"+CODE,404)
+        await self.request("POST",contract.BASE+"/"+CODE+"/restore",404)
+        await self.start()
+        await self.request("POST",url,json=body)
         moves = (await self.request("GET", MOV)).json()
         self.assertEqual(len(moves), 2)
         self.assertIn("ADJUSTMENT_OUT", [m["kind"] for m in moves])
@@ -127,15 +312,8 @@ class InventoryCases:
         await self.request("POST", MOV, json=await self.start())
         body = await self.proposal(CODE)
         with self.app.state.repository() as repo:
-            log = repo.log_operation
-
-            def fail(table, row):
-                if table == "removed_products":
-                    raise RuntimeError("fallo simulado")
-                log(table, row)
-
             with (
-                patch.object(repo, "log_operation", side_effect=fail),
+                patch.object(repo,"retire",side_effect=RuntimeError("fallo simulado")),
                 self.assertRaisesRegex(RuntimeError, "fallo simulado"),
             ):
                 remove(repo, **body)
@@ -157,11 +335,7 @@ class InventoryCases:
         for _ in range(2):
             await self.request("POST", path + "/reverse", json=dict(reason="Archivo incorrecto"))
         self.assertTrue((await self.request("GET", contract.BASE + "/" + CODE)).json()["active"])
-        self.assertTrue(
-            (await self.request("GET", contract.BASE + "/" + contract.Q["codigo"])).json()[
-                "deleted"
-            ]
-        )
+        await self.request("GET",contract.BASE+"/"+contract.Q["codigo"],404)
         self.assertEqual((await self.request("GET", MOV)).json(), [])
 
     async def test_batch_review_blocks_later_movement(self):

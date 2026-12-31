@@ -4,7 +4,7 @@ Uso local con documentos ficticios. Levanta Uvicorn siguiendo [desarrollo](DEVEL
 
 ## Sesión y salud
 
-Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0006). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
+Solo se admiten hosts localhost y 127.0.0.1. No hay CORS habilitado. /health y /health/live comprueban el proceso. /health/ready exige que se pueda consultar el catálogo configurado (SQLite v2 o PostgreSQL con revisión Alembic 0008). Devuelve 503 si falta el esquema. No garantiza espacio libre ni prueba escrituras. Usar un único proceso con el token temporal. Si se configura OPTICSFLOW_TOKEN, /session se desactiva. Pega el valor de X-FML en Authorize de Swagger. El token temporal restringe peticiones del navegador, pero cualquier proceso local puede solicitarlo. No identifica usuarios.
 
 ```bash
 base=http://127.0.0.1:8000
@@ -78,8 +78,8 @@ Todas las rutas siguientes usan /api/v1 y X-FML. Las fichas de productos añaden
 | Método | Ruta | Resultado |
 |---|---|---|
 | GET | /dashboard/summary | total, active, brands, stock, issues, pending, by_brand, by_category, latest y recent |
-| GET | /inventory?page=1 | 25 variantes como máximo con balance y active |
-| GET | /inventory/00000007 | Saldo de una variante, 404 si falta |
+| GET | /inventory?page=1 | 25 variantes activas como máximo con saldo, costo y valoración |
+| GET | /inventory/00000007 | Saldo de una variante activa, 404 si falta o está inactiva |
 | GET | /inventory/movements?code=00000007&page=1 | Kardex descendente, código opcional |
 | POST | /inventory/movements | Movimiento confirmado con saldo posterior, HTTP 200 |
 
@@ -158,7 +158,19 @@ Para bimestres usa GET /api/v1/analytics/sales-trend?period=year&grain=bimester.
 
 ## Bajas · 0006
 
-- GET /api/v1/products acepta status active, inactive (archivados), deleted o all.
+- GET /api/v1/products acepta status active, inactive (archivados) o all.
 - POST /api/v1/products/removals/preview recibe codes y devuelve las filas de la propuesta con stock, costo unitario en céntimos o null, último movimiento y tipo de baja.
 - POST /api/v1/products/removals/confirm recibe key (UUID nuevo por operación), items (propuesta completa), confirmed, reason, write_off y phrase. Conserva la clave al reintentar. Un cambio de saldo o una clave reutilizada para otra propuesta da 409. El borrado definitivo no se restaura.
 - GET /api/v1/inventory/import/history?page=1 devuelve 50 lotes por página. GET /api/v1/inventory/import/{id}/review muestra líneas y conflictos. El POST de reversión vuelve a comprobarlos.
+
+## Registro e inventario · 0007
+
+POST `/api/v1/products` admite `unit_cost` en soles y `initial_quantity` entera. PATCH de una ficha admite `unit_cost` y, para conteos, `physical_quantity`, `expected_stock` y `reason`. Un cambio concurrente del saldo da 409. Omitir el costo conserva su valor y enviar null en PATCH lo deja desconocido.
+
+En las respuestas, `cost` está en céntimos. `profit` es la ganancia unitaria, `margin` el porcentaje bruto, `investment` el costo total y `potential` la venta potencial. Los importes calculados son cadenas decimales en soles. Los estados vigentes son ACTIVE y ARCHIVED. Cada alta devuelve un product_id permanente.
+
+Ambas pantallas React usan /api/v1/inventory/import para preview, validate y confirm. El resumen del lote expresa importes en céntimos. Las advertencias sobre total_cost permiten revisar el dato de referencia. Los errores bloquean toda la escritura. La API anterior /imports/excel se conserva para clientes de catálogo.
+
+## Identidad permanente · 0008
+
+Cada ficha y movimiento incluye product_id. GET /api/v1/inventory/movements?code=00001271 consulta la asignación vigente. Con ?product_id=UUID se obtiene el historial de esa identidad incluso tras su retirada. Para eliminar, usa removals/preview y devuelve la propuesta completa con su UUID a removals/confirm. El DELETE individual heredado sigue archivando. Una devolución de una identidad retirada admite restock=false y rechaza la reposición automática con 409.

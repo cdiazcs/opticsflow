@@ -112,3 +112,36 @@ Se encontraron únicamente los libros de ejemplo. Falta comparar las hojas, camp
 - Validación aislada con 174 pruebas satisfactorias (62 base, 45 REST, 9 persistencia, 41 PostgreSQL, 9 Vitest y 8 Chromium). TypeScript, ESLint y build correctos. Vite advierte sobre tamaño de paquetes.
 
 Evidencias con datos sintéticos en [catálogo](screenshots/delete-table.png), [baja](screenshots/delete-single.png), [selección](screenshots/delete-bulk.png), [etiqueta](screenshots/fml-labels.png) y [comparación](screenshots/comparison.png).
+
+## Fase 6.7 · Productos, costos e inventario
+
+El formulario anterior guardaba la variante sin registrar sus unidades. Ahora una transacción guarda la ficha, el costo de referencia y la entrada inicial positiva. Edición calcula la diferencia contra el saldo revisado, exige motivo y rechaza un saldo obsoleto. Un fallo simulado al insertar el movimiento verificó que tampoco persistan la ficha ni el costo.
+
+- Los costos de referencia se guardan en céntimos. Decimal calcula ganancias y márgenes. La vista previa usa enteros de precisión arbitraria y distingue cero de costo desconocido.
+- Productos e Inventario comparten el lector y la conciliación de apertura. El reconocimiento dinámico detectó la cabecera sintética en la fila 10. Dos unidades a S/ 433 suman S/ 866 de inversión. A S/ 850 cada una, la venta potencial es S/ 1 700 y la ganancia S/ 834. TOTAL COSTO se usa para advertencias. Se corrigió la prueba antigua que trataba STOCK como copias.
+- La vista editable muestra 25 filas por página. La consulta de variantes se agrupa durante la revisión y el servidor vuelve a comprobar el estado al confirmar. Las consultas de inventario filtran antes de paginar. Papelera usa evidencia de baja y mantiene las fichas inactivas como archivadas cuando no hay tal evidencia.
+- El recorrido manual con diez unidades a S/ 100 y venta a S/ 250 confirmó S/ 1 000 de inversión, S/ 2 500 de venta potencial, S/ 1 500 de ganancia y 60 % de margen. El PDF de cinco copias deja el saldo en diez. La baja conserva el historial y la restauración deja cero unidades.
+
+Capturas de Chromium con datos de prueba en [alta](screenshots/manual67.png), [Excel](screenshots/import67.png), [resumen](screenshots/summary67.png) e [inventario tras la baja](screenshots/inventory67.png).
+
+Se ejecutaron con éxito 187 pruebas en entornos aislados. La distribución fue de 62 pruebas base, 50 REST con SQLite, 9 de persistencia, 46 con PostgreSQL 18, 10 Vitest y 10 Playwright en Chromium. Pasaron TypeScript, ESLint, build y git diff --check. Vite mantiene la advertencia de paquetes superiores a 500 kB. Se usó un libro sintético con el esquema indicado, sin importar datos comerciales ni enviar trabajos a una impresora.
+
+## Fase 6.8 · Diagnóstico previo
+
+El modelo PostgreSQL conserva restricciones únicas globales sobre código y variante. El Kardex usa el código comercial tanto para su clave foránea como para recuperar el saldo. Reutilizarlo requiere vincular los movimientos, las compras, las ventas y sus devoluciones a una identidad permanente y resolver las importaciones por vigencia.
+
+La herramienta de diagnóstico SQLite abre una copia en modo de solo lectura y distingue archivados de registros marcados en removed_products. Comprueba fichas ausentes, activas con baja y saldos pendientes en una sola instantánea. Para obtener la copia, usa el procedimiento de respaldo SQLite de docs/DATABASE.md. Ejecuta desde la raíz:
+
+```bash
+python3 -B -m src.opticsflow.tools.review_retired /ruta/al/respaldo.sqlite
+```
+
+## Fase 6.8 · Identidad permanente y reutilización
+
+El código es una asignación comercial de ocho dígitos. El UUID product_id enlaza las operaciones con su titular. La ficha vigente mantiene la unicidad del código y la variante también al archivarla. Eliminar compensa las existencias y retira la ficha en la misma transacción. Antes de reutilizar el código hay que retirar las etiquetas físicas anteriores.
+
+Las tablas de detalle mantienen el código leído y referencian el UUID. Cada saldo, apertura y serie temporal de stock usa ese identificador. La vista por código muestra el titular vigente. La consulta por UUID permite auditar el historial. Los borradores de compra registran la asignación para detectar sustituciones al confirmar. Una devolución posterior a la baja admite el reembolso sin reposición. Las ventas importadas con fechas ambiguas requieren conciliación manual.
+
+Con datos sintéticos se registró una RAYBAN RB6513 con diez unidades y se vendieron tres. Su Kardex queda en 10, 7 y 0. GUESS GU50316 reutiliza 00001271 con otro UUID y cinco unidades. La devolución antigua mantiene el saldo de GUESS. También se ensayaron migraciones desde 0007, concurrencia, fallos de escritura y recuperación de una copia SQLite. Consulta el [modelo](INVENTORY.md) y el [procedimiento de recuperación](DATABASE.md).
+
+Validación final sobre bases aisladas con 193 pruebas aprobadas (62 base, 53 REST SQLite, 9 de persistencia, 49 PostgreSQL, 10 Vitest y 10 Chromium). También pasaron TypeScript, ESLint, build y git diff --check. Vite avisó del tamaño de algunos paquetes. En un ensayo adicional SQLite conservó 1 000 identidades y 5 000 unidades y rechazó la reasignación directa de un movimiento.

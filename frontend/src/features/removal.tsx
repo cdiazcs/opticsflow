@@ -90,7 +90,9 @@ export function Removal({
                     </strong>
                     <br />
                     {r.code} ·{" "}
-                    {r.permanent ? "Borrado definitivo" : "Baja reversible"}
+                    {r.permanent
+                      ? "Borrado definitivo"
+                      : "Historial conservado"}
                   </div>
                   <div>
                     Stock actual · {r.stock}
@@ -102,18 +104,15 @@ export function Removal({
                 </div>
               ))}
             </div>
-            {items.some((r) => r.permanent) && (
-              <p>
-                Las fichas sin referencias se borrarán definitivamente. Esta
-                acción es irreversible.
-              </p>
-            )}
-            {items.some((r) => !r.permanent) && (
-              <p>
-                Se conserva el historial. Restaurar una ficha desde Eliminados
-                no repone existencias.
-              </p>
-            )}
+            <p>
+              El producto será eliminado definitivamente del catálogo y su
+              código quedará disponible para un nuevo registro. Esta acción no
+              se puede deshacer.
+            </p>
+            <strong>
+              Retira las etiquetas físicas anteriores antes de reutilizar el
+              código.
+            </strong>
             {!!units && (
               <>
                 <label>

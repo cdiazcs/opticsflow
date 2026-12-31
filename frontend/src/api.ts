@@ -10,7 +10,8 @@ export type Product = {
   precio: string;
   copias: number;
   active: boolean;
-  deleted?: boolean;
+  profit?: string | null;
+  margin?: string | null;
   print_warning: string;
   stock?: number;
   cost?: number | null;
